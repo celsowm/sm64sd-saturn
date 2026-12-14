@@ -2,6 +2,7 @@
 
 #include <saturn/input.h>
 #include "descriptor.h"
+#include "../actors/actor.h"
 #include "../camera/controller.h"
 #include "../player/player.h"
 
@@ -17,6 +18,7 @@ typedef struct {
     uint32_t *star_bits;
     uint8_t *boss_defeated;
     uint8_t swim_animations;
+    sm64ds_actor_hit_t hit; /* actor results of the last step (audio observer) */
 } stage_simulation_t;
 
 /* Advance player movement, camera heading, stage doors, actors and animation

@@ -326,8 +326,15 @@ class _NoteEvent:
     bend_range: int
 
 
-def _collect_sseq_events(sseq: bytes, *, max_seconds: float) -> tuple[list[_NoteEvent], float]:
-    """Execute SSEQ bytecode across all tracks and collect timed note events."""
+def _collect_sseq_events(
+    sseq: bytes, *, max_seconds: float, loop_info: dict | None = None
+) -> tuple[list[_NoteEvent], float]:
+    """Execute SSEQ bytecode across all tracks and collect timed note events.
+
+    When loop_info is a dict, the first loop jump (opcode 0x94) records
+    loop_start_tick/loop_end_tick in it, converted to seconds at the end as
+    loop_start_sec/loop_end_sec. The loop start is the earliest tick at
+    which any track first executed the jump target offset."""
     if len(sseq) < 0x1C or sseq[:4] != b"SSEQ":
         raise FormatError("invalid SSEQ header")
     data_off = struct.unpack_from("<I", sseq, 0x18)[0]
@@ -353,6 +360,8 @@ def _collect_sseq_events(sseq: bytes, *, max_seconds: float) -> tuple[list[_Note
     }
     tempo_changes: list[tuple[int, int]] = [(0, 120)]  # (tick, bpm)
     raw_notes: list[tuple[int, int, int, int, int, int, int, int, int, int, int]] = []
+    first_tick_at_pos: dict[int, int] = {}
+    loop_ticks: tuple[int, int] | None = None
 
     def tick_to_sec(target_tick: int) -> float:
         sec = 0.0
@@ -380,6 +389,8 @@ def _collect_sseq_events(sseq: bytes, *, max_seconds: float) -> tuple[list[_Note
         tid = min(active, key=lambda i: (tracks[i]["tick"], i))
         tr = tracks[tid]
         pos = tr["pos"]
+        if pos not in first_tick_at_pos:
+            first_tick_at_pos[pos] = tr["tick"]
         if pos >= len(body):
             tr["ended"] = True
             continue
@@ -421,6 +432,8 @@ def _collect_sseq_events(sseq: bytes, *, max_seconds: float) -> tuple[list[_Note
         elif op == 0x94:
             off = body[pos] | (body[pos + 1] << 8) | (body[pos + 2] << 16)
             pos += 3
+            if loop_ticks is None:
+                loop_ticks = (first_tick_at_pos.get(off, 0), tr["tick"])
             tr["jumps"] += 1
             if tr["jumps"] > 32 or tick_to_sec(tr["tick"]) >= max_seconds:
                 tr["ended"] = True
@@ -538,6 +551,11 @@ def _collect_sseq_events(sseq: bytes, *, max_seconds: float) -> tuple[list[_Note
         ))
         if t1 > max_end:
             max_end = t1
+    if loop_info is not None and loop_ticks is not None:
+        loop_info["loop_start_tick"] = loop_ticks[0]
+        loop_info["loop_end_tick"] = loop_ticks[1]
+        loop_info["loop_start_sec"] = tick_to_sec(loop_ticks[0])
+        loop_info["loop_end_sec"] = tick_to_sec(loop_ticks[1])
     return events, min(max_seconds, max_end + 0.35)
 
 

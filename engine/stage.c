@@ -38,6 +38,7 @@
 #include "stage/paintings.h"
 #include "stage/simulation.h"
 #include "stage/intro_runtime.h"
+#include "stage/stage_audio.h"
 #include "stage/profile.h"
 #include "stage/telemetry.h"
 #include "stage/frame_metrics.h"
@@ -446,6 +447,7 @@ int main(void) {
     if (stage_sky_visible()) sky_init(&camera);
     uint32_t previous=sat_time_ms(),accumulator=0;
     uint16_t jump_pending=0;
+    uint8_t prev_transition_fade=0;
     stage_frame_metrics_t frame_metrics={0};
     stage_simulation_t simulation_state={
         .player=&player,.collision=&castle_collision,.controller=&camera_state,
@@ -468,6 +470,10 @@ int main(void) {
         if (stage_intro_runtime_active())
             (void)stage_intro_runtime_advance(&intro_state,elapsed,
                 (uint8_t)((pad.pressed&SAT_PAD_START)!=0u));
+#if !SM64DS_VISUAL_DIAGNOSTICS
+        if (!stage_intro_runtime_active())
+            stage_audio_init_lazy(&cd_block,&cd_device,&cd_volume);
+#endif
         const stage_controls_context_t controls_context={
             .stage=&stage_desc,.camera_state=&camera_state,
 #if !SM64DS_VISUAL_DIAGNOSTICS
@@ -488,7 +494,9 @@ int main(void) {
             uint32_t steps=0;
             while(accumulator>=1000) {
                 uint8_t was_dead=player.dead;
+                const sm64ds_player_t player_before=player;
                 stage_simulation_step(&simulation_state,&pad,jump_pending!=0);
+                stage_audio_observe(&player_before,&player,&simulation_state.hit);
                 jump_pending=0;accumulator-=1000;++steps;
                 if(was_dead && !player.dead) reset_view();   /* death finished: respawn view */
             }
@@ -516,6 +524,12 @@ int main(void) {
         }
 #endif
         }
+#if !SM64DS_VISUAL_DIAGNOSTICS
+        stage_audio_update((uint8_t)paused,pause_selection);
+        if (transition.fade!=0u && prev_transition_fade==0u)
+            stage_audio_warp();
+        prev_transition_fade=(uint8_t)transition.fade;
+#endif
 #if SM64DS_VISUAL_DIAGNOSTICS && SM64DS_DIAG_FIXED_CAMERA
         /* Reproduce the same state even when render cadence changes pad polls. */
         sm64ds_player_reset(&player);

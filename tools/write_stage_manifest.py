@@ -52,6 +52,7 @@ def main():
                                               for item in capabilities],
         'SM64DS_ENABLED_STAGE_WATER_PLANE': ['ON' if item['water_plane'] else 'OFF'
                                              for item in capabilities],
+        'SM64DS_ENABLED_STAGE_MUSIC': [stage.music or 'off' for stage in stages],
     }
     lines = ['# Generated from tools/stage_table.py; do not edit.']
     for variable, values in rows.items():

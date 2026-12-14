@@ -22,6 +22,7 @@ class Stage:
     build_dir: str = ''       # generated asset directory for enabled builds
     build_target: str = ''     # CMake executable target (empty for report-only rows)
     camera_low: bool = False   # keep camera state in Low WRAM for stack-constrained interiors
+    music: str = ''            # stage-music track key (prepare_stage_music.KEYS); '' = silent
 
 
 def _s(name, bin, title, profile='outdoor', **kw):
@@ -30,29 +31,30 @@ def _s(name, bin, title, profile='outdoor', **kw):
 
 STAGES = [
     _s('main_castle', 'CASTLE', 'Castle Grounds', enabled=True,
-       build_dir='castle', build_target='sm64ds_castle'),
+       build_dir='castle', build_target='sm64ds_castle', music='grounds'),
     _s('castle_1f', 'C1F', 'Castle 1F', 'indoor', enabled=True,
-       build_dir='castle_1f', build_target='sm64ds_castle_1f', camera_low=True),
+       build_dir='castle_1f', build_target='sm64ds_castle_1f', camera_low=True,
+       music='shiro'),
     _s('main_garden', 'GARDEN', 'Castle Courtyard', enabled=True,
-       build_dir='garden', build_target='sm64ds_garden'),
+       build_dir='garden', build_target='sm64ds_garden', music='grounds'),
     _s('castle_b1', 'CASTLEB1', 'Castle Basement', 'indoor', enabled=True,
-       build_dir='castle_b1', build_target='sm64ds_castle_b1'),
+       build_dir='castle_b1', build_target='sm64ds_castle_b1', music='dungeon'),
     _s('castle_2f', 'CASTLE2F', 'Castle 2F/3F', 'indoor'),
     _s('bombhei_map', 'BOB', 'Bob-omb Battlefield', enabled=True, painting='for_bh', far_cull=320,
-       build_dir='bob', build_target='sm64ds_bob',
+       build_dir='bob', build_target='sm64ds_bob', music='bomb',
        climb_enabled=True,
        actors=('BOMBHEI', 'RED_BOMBHEI', 'KURIBO', 'BOMBKING', 'STAR1', 'HATENA_BLOCK',
                'COIN', 'RED_COIN', 'SECRET_COIN', 'WANWAN', 'IRONBALL')),
     _s('battan_king_map', 'WF', "Whomp's Fortress", enabled=True, painting='for_bk',
-       build_dir='wf', build_target='sm64ds_wf',
+       build_dir='wf', build_target='sm64ds_wf', music='athletic',
        actors=('COIN', 'RED_COIN', 'KURIBO', 'RED_BOMBHEI', 'HATENA_BLOCK')),
     _s('kaizoku_irie', 'JRB', 'Jolly Roger Bay', enabled=True, painting='for_ki',
-       build_dir='jrb', build_target='sm64ds_jrb',
-       far_cull=320,
+       # music off: Low WRAM full, sequencer buffers exceed the High budget
+       build_dir='jrb', build_target='sm64ds_jrb', far_cull=320,
        actors=('COIN', 'RED_COIN', 'KURIBO', 'RED_BOMBHEI', 'HATENA_BLOCK')),
     _s('kaizoku_ship', 'JRBSHIP', 'Jolly Roger Bay ship', 'indoor'),
     _s('snow_mt', 'CCM', 'Cool, Cool Mountain', enabled=True, painting='for_sm',
-       build_dir='ccm', build_target='sm64ds_ccm', far_cull=320,
+       build_dir='ccm', build_target='sm64ds_ccm', far_cull=320, music='snow',
        actors=('COIN', 'RED_COIN', 'KURIBO', 'RED_BOMBHEI', 'HATENA_BLOCK')),
     _s('snow_slider', 'CCMSLIDE', 'Cool, Cool Mountain slide'),
     _s('teresa_house', 'BBH', "Big Boo's Haunt", 'indoor'),

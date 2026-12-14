@@ -13,6 +13,7 @@ void stage_simulation_step(stage_simulation_t *s,
     camera_controller_t *camera=s->controller;
     const stage_desc_t *stage=s->stage;
     int *facing=s->facing;
+    s->hit=(sm64ds_actor_hit_t){0};
 
     if (pad->held&SAT_PAD_L) camera->heading_yaw=(camera->heading_yaw+358)%360;
     if (pad->held&SAT_PAD_R) camera->heading_yaw=(camera->heading_yaw+2)%360;
@@ -71,6 +72,7 @@ void stage_simulation_step(stage_simulation_t *s,
         const uint8_t throw=(pad->pressed&SAT_PAD_X)&&jump;
         sm64ds_actor_system_step(stage->actors,stage->actor_count,s->collision,
                                  player,grab,throw,&hit);
+        s->hit=hit;
         *s->stars=(uint8_t)(*s->stars+hit.stars);
         if (hit.star_index) *s->star_bits|=hit.star_bit;
         if (hit.boss_defeated) *s->boss_defeated=1;

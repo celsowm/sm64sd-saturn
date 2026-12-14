@@ -1,4 +1,5 @@
 #include "flow.h"
+#include "stage_audio.h"
 
 #include <saturn/exec.h>
 #include "transfer.h"
@@ -19,6 +20,7 @@ void stage_flow_execute_warp(const stage_flow_warp_context_t *c) {
         .star_bits=c->star_bits,
         .reserved=0u
     };
+    stage_audio_suspend(); /* silence sequenced voices before the CD moves */
     const sat_result_t mounted=sat_cd_mount_default(c->cd_block,0,0,
         c->cd_device,0u,c->cd_volume);
     if (mounted==SAT_OK) {
@@ -33,5 +35,6 @@ void stage_flow_execute_warp(const stage_flow_warp_context_t *c) {
         render_stage_chunks_restart();
     }
     /* If this disc lacks the target overlay, keep the current stage playable. */
+    stage_audio_resume();
     stage_transition_reset(c->transition);
 }

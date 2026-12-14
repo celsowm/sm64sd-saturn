@@ -47,6 +47,28 @@ if(SM64DS_BUILD_SPRITE_FIXTURE)
   libsaturn_add_disc(sm64ds_sprite_fixture NAME sm64ds_sprite_fixture)
 endif()
 
+option(SM64DS_BUILD_NOTE_SEQ_SPIKE "Build the native note-sequencer spike (one ROM-derived sequence as an SCSP score)" OFF)
+if(SM64DS_BUILD_NOTE_SEQ_SPIKE)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(SM64DS_SPIKE_ROM "${CMAKE_SOURCE_DIR}/private/sm64ds_usa.nds" CACHE FILEPATH "ROM converted by the note-sequencer spike")
+  set(SM64DS_NOTE_SEQ_SEQ "NCS_BGM_CHIJOU" CACHE STRING "DS sequence converted by the note-sequencer spike")
+  set(_note_seq_gen_dir "${CMAKE_CURRENT_BINARY_DIR}/note_seq_spike")
+  add_custom_command(OUTPUT "${_note_seq_gen_dir}/note_seq_data.c" "${_note_seq_gen_dir}/note_seq_data.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/convert_note_seq.py"
+      --rom "${SM64DS_SPIKE_ROM}" --seq "${SM64DS_NOTE_SEQ_SEQ}" --out "${_note_seq_gen_dir}"
+    DEPENDS tools/convert_note_seq.py tools/sm64ds_pipeline/sdat.py
+      tools/sm64ds_pipeline/filesystem.py tools/sm64ds_pipeline/common.py
+      "${SM64DS_SPIKE_ROM}"
+    COMMENT "Converting ${SM64DS_NOTE_SEQ_SEQ} to a native note score"
+    VERBATIM)
+  add_executable(sm64ds_note_seq_spike src/note_seq_spike.c "${_note_seq_gen_dir}/note_seq_data.c")
+  target_include_directories(sm64ds_note_seq_spike PRIVATE "${_note_seq_gen_dir}")
+  target_link_libraries(sm64ds_note_seq_spike PRIVATE LibSaturn::Saturn)
+  libsaturn_configure_executable(sm64ds_note_seq_spike)
+  libsaturn_add_binary(sm64ds_note_seq_spike)
+  libsaturn_add_disc(sm64ds_note_seq_spike NAME sm64ds_note_seq_spike)
+endif()
+
 option(SM64DS_BUILD_CASTLE "Build the playable castle exterior" OFF)
 set(SM64DS_STAGE_MANIFEST "" CACHE FILEPATH "Generated enabled-stage rows from tools/stage_table.py")
 if(SM64DS_STAGE_MANIFEST AND EXISTS "${SM64DS_STAGE_MANIFEST}")
@@ -54,6 +76,7 @@ if(SM64DS_STAGE_MANIFEST AND EXISTS "${SM64DS_STAGE_MANIFEST}")
 endif()
 set(SM64DS_BOB_BOSS_DIR "" CACHE PATH "Optional generated Bob-omb Battlefield summit spawn (packaged as BOSS.BIN)")
 set(SM64DS_INTRO_DIR "" CACHE PATH "Optional generated directory for SM64DS intro (packaged as 0.BIN)")
+set(SM64DS_MUSIC_DIR "" CACHE PATH "Optional generated stage-music directory (MUSIC.BIN + stage_music_meta.h from tools/prepare_stage_music.py)")
 option(SM64DS_VISUAL_DIAGNOSTICS "Enable deterministic visual diagnostic controls" OFF)
 option(SM64DS_VDP2_SKY "Draw the castle sky as a VDP2 panorama when sky_panorama.c was generated" ON)
 set(SM64DS_DIAG_OBJECTS "15" CACHE STRING "Diagnostic object mask: sky=1, castle=2, body=4, head=8")
@@ -126,13 +149,16 @@ if(SM64DS_BUILD_CASTLE)
     runtime/ui/pause_menu.c
     runtime/stage/transition.c runtime/stage/warps.c runtime/stage/flow.c runtime/stage/session.c runtime/stage/profile.c runtime/stage/telemetry.c runtime/stage/frame_metrics.c runtime/stage/controls.c
     runtime/stage/props.c runtime/stage/rooms.c
-    runtime/stage/simulation.c
+    runtime/stage/simulation.c runtime/stage/stage_audio.c
     runtime/stage/doors.c runtime/stage/paintings.c
     runtime/stage/paintings/ripples.c runtime/stage/intro.c)
   # The painter's support-plane pass sits on top of a nearly full High WRAM
   # budget in Castle Grounds; size optimization keeps the extracted module
   # from consuming the Master stack reserve.
   set_source_files_properties(runtime/render/support_order.c PROPERTIES COMPILE_OPTIONS "-Os")
+  # HUD/audio code stays size-optimized: BoB's High WRAM margin is thin.
+  set_source_files_properties(runtime/ui/hud.c runtime/stage/stage_audio.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
   set_source_files_properties(
     runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c
     runtime/stage/paintings/ripples.c
@@ -207,10 +233,23 @@ if(SM64DS_BUILD_CASTLE)
   if(SM64DS_INTRO_DIR AND EXISTS "${SM64DS_INTRO_DIR}/intro_audio_meta.h")
     list(APPEND _castle_includes "${SM64DS_INTRO_DIR}")
   endif()
+  set(_castle_music 0)
+  if(SM64DS_MUSIC_DIR AND EXISTS "${SM64DS_MUSIC_DIR}/stage_music_meta.h" AND EXISTS "${SM64DS_MUSIC_DIR}/MUSIC.BIN")
+    set(_castle_music 1)
+    list(APPEND _castle_includes "${SM64DS_MUSIC_DIR}")
+  endif()
+  set(_castle_sfx 0)
+  if(SM64DS_MUSIC_DIR AND EXISTS "${SM64DS_MUSIC_DIR}/stage_sfx_meta.h" AND EXISTS "${SM64DS_MUSIC_DIR}/SFX.BIN")
+    set(_castle_sfx 1)
+    list(APPEND _castle_includes "${SM64DS_MUSIC_DIR}")
+  endif()
   add_executable(sm64ds_castle ${_castle_sources})
   target_include_directories(sm64ds_castle PRIVATE ${_castle_includes})
   target_compile_definitions(sm64ds_castle PRIVATE
     SM64DS_CAMERA_STATE_LOW=1
+    SM64DS_STAGE_MUSIC=${_castle_music}
+    SM64DS_STAGE_SFX=${_castle_sfx}
+    SM64DS_MUSIC_KEY_MACRO=STAGE_MUSIC_KEY_CASTLE_GROUNDS
     SM64DS_PROPS_WRAM_LOW=1
     SM64DS_VDP2_SKY=${_castle_vdp2_sky}
     SM64DS_VISUAL_DIAGNOSTICS=$<BOOL:${SM64DS_VISUAL_DIAGNOSTICS}>
@@ -259,9 +298,15 @@ if(SM64DS_BUILD_CASTLE)
   libsaturn_configure_executable(sm64ds_castle)
   libsaturn_add_binary(sm64ds_castle)
   set(_castle_disc_root_files "")
+  if(_castle_music)
+    list(APPEND _castle_disc_root_files "${SM64DS_MUSIC_DIR}/MUSIC.BIN")
+  endif()
+  if(_castle_sfx)
+    list(APPEND _castle_disc_root_files "${SM64DS_MUSIC_DIR}/SFX.BIN")
+  endif()
   set(_castle_disc_deps "")
   # Generic stage: prepare_castle.py --stage <name> output in <dir>.
-  function(sm64ds_add_stage target dir bin camera_low has_chunks has_water_layers has_water_plane)
+  function(sm64ds_add_stage target dir bin camera_low has_chunks has_water_layers has_water_plane music_key)
     sm64ds_select_stage_modules(_stage_chunk_renderer _stage_water_tint
       _stage_water_layers _stage_water_plane "${has_chunks}"
       "${has_water_layers}" "${has_water_plane}")
@@ -291,8 +336,32 @@ if(SM64DS_BUILD_CASTLE)
     endif()
     add_executable(${target} ${_src})
     target_include_directories(${target} PRIVATE runtime src "${dir}")
+    set(_stage_music 0)
+    set(_stage_music_macro "STAGE_MUSIC_KEY_GROUNDS")
+    set(_stage_disc_root_files "")
+    if(NOT music_key STREQUAL "off" AND SM64DS_MUSIC_DIR AND
+       EXISTS "${SM64DS_MUSIC_DIR}/stage_music_meta.h" AND
+       EXISTS "${SM64DS_MUSIC_DIR}/MUSIC.BIN")
+      string(TOUPPER "${music_key}" _music_upper)
+      set(_stage_music 1)
+      set(_stage_music_macro "STAGE_MUSIC_KEY_${_music_upper}")
+      target_include_directories(${target} PRIVATE "${SM64DS_MUSIC_DIR}")
+      set(_stage_disc_root_files "${SM64DS_MUSIC_DIR}/MUSIC.BIN")
+    endif()
+    # SFX share the sequencer buffers, so they only accompany music here
+    # (JRB has neither until its buffers fit; see stage_table.py).
+    set(_stage_sfx 0)
+    if(_stage_music AND SM64DS_MUSIC_DIR AND
+       EXISTS "${SM64DS_MUSIC_DIR}/stage_sfx_meta.h" AND
+       EXISTS "${SM64DS_MUSIC_DIR}/SFX.BIN")
+      set(_stage_sfx 1)
+      target_include_directories(${target} PRIVATE "${SM64DS_MUSIC_DIR}")
+      list(APPEND _stage_disc_root_files "${SM64DS_MUSIC_DIR}/SFX.BIN")
+    endif()
     target_compile_definitions(${target} PRIVATE SM64DS_VDP2_SKY=${_sky}
-      SM64DS_VISUAL_DIAGNOSTICS=0 SM64DS_DIAG_SHOW_UI=0)
+      SM64DS_VISUAL_DIAGNOSTICS=0 SM64DS_DIAG_SHOW_UI=0
+      SM64DS_STAGE_MUSIC=${_stage_music} SM64DS_STAGE_SFX=${_stage_sfx}
+      SM64DS_MUSIC_KEY_MACRO=${_stage_music_macro})
     if(camera_low)
       target_compile_definitions(${target} PRIVATE SM64DS_CAMERA_STATE_LOW=1)
     endif()
@@ -303,7 +372,11 @@ if(SM64DS_BUILD_CASTLE)
       COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_stage_budget.py"
         "$<TARGET_FILE:${target}>" --min-free-hwram 32768
       COMMENT "Checking ${target} WRAM budget" VERBATIM)
-    libsaturn_add_disc(${target} NAME ${target})
+    if(_stage_disc_root_files)
+      libsaturn_add_disc(${target} NAME ${target} ROOT_FILES ${_stage_disc_root_files})
+    else()
+      libsaturn_add_disc(${target} NAME ${target})
+    endif()
     set(_bin "${CMAKE_CURRENT_BINARY_DIR}/${bin}")
     add_custom_command(OUTPUT "${_bin}"
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -316,7 +389,7 @@ if(SM64DS_BUILD_CASTLE)
     foreach(_rows IN ITEMS SM64DS_ENABLED_STAGE_TARGETS SM64DS_ENABLED_STAGE_BINS
                            SM64DS_ENABLED_STAGE_DIRS SM64DS_ENABLED_STAGE_CAMERA_LOW
                            SM64DS_ENABLED_STAGE_CHUNKED SM64DS_ENABLED_STAGE_WATER_LAYERS
-                           SM64DS_ENABLED_STAGE_WATER_PLANE)
+                           SM64DS_ENABLED_STAGE_WATER_PLANE SM64DS_ENABLED_STAGE_MUSIC)
       list(LENGTH ${_rows} _row_count)
       if(NOT _row_count EQUAL _stage_count)
         message(FATAL_ERROR "Stage manifest lists must have the same number of rows")
@@ -333,11 +406,12 @@ if(SM64DS_BUILD_CASTLE)
         list(GET SM64DS_ENABLED_STAGE_CHUNKED ${_index} _stage_chunks)
         list(GET SM64DS_ENABLED_STAGE_WATER_LAYERS ${_index} _stage_water_layers)
         list(GET SM64DS_ENABLED_STAGE_WATER_PLANE ${_index} _stage_water_plane)
+        list(GET SM64DS_ENABLED_STAGE_MUSIC ${_index} _stage_music_key)
         get_filename_component(_stage_dir "${_stage_dir}" ABSOLUTE
           BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
         if(EXISTS "${_stage_dir}/stage_data.c")
           sm64ds_add_stage(${_stage_target} "${_stage_dir}" ${_stage_bin} ${_camera_low}
-            ${_stage_chunks} ${_stage_water_layers} ${_stage_water_plane})
+            ${_stage_chunks} ${_stage_water_layers} ${_stage_water_plane} ${_stage_music_key})
           list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/${_stage_bin}")
           list(APPEND _castle_disc_deps ${_stage_target}_stage_bin)
         else()
@@ -357,11 +431,31 @@ if(SM64DS_BUILD_CASTLE)
     list(GET SM64DS_ENABLED_STAGE_WATER_LAYERS ${_bob_stage_index} _bob_water_layers)
     list(GET SM64DS_ENABLED_STAGE_WATER_PLANE ${_bob_stage_index} _bob_water_plane)
     sm64ds_add_stage(sm64ds_bob_boss "${SM64DS_BOB_BOSS_DIR}" BOSS.BIN
-      ${_bob_camera_low} ${_bob_chunks} ${_bob_water_layers} ${_bob_water_plane})
+      ${_bob_camera_low} ${_bob_chunks} ${_bob_water_layers} ${_bob_water_plane} boss)
     list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/BOSS.BIN")
     list(APPEND _castle_disc_deps sm64ds_bob_boss_stage_bin)
   endif()
   if(SM64DS_INTRO_DIR AND EXISTS "${SM64DS_INTRO_DIR}/mario_face.c")
+    # Ship LibSaturn's small Cinepak logo movie as a CD file. The intro player
+    # streams it before entering the existing SM64DS splash/title sequence.
+    find_file(SM64DS_LIBSATURN_INTRO_MOVIE libsaturn_intro.mov
+      HINTS
+        "${LibSaturn_DIR}/../../../share/libsaturn/assets/movies"
+        "${CMAKE_SOURCE_DIR}/../lib-saturn/assets/movies")
+    set(_intro_movie "")
+    if(SM64DS_LIBSATURN_INTRO_MOVIE)
+      set(_intro_movie "${CMAKE_CURRENT_BINARY_DIR}/LSINTRO.MOV")
+      add_custom_command(OUTPUT "${_intro_movie}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "${SM64DS_LIBSATURN_INTRO_MOVIE}" "${_intro_movie}"
+        DEPENDS "${SM64DS_LIBSATURN_INTRO_MOVIE}"
+        COMMENT "Staging LibSaturn intro movie for the Saturn disc"
+        VERBATIM)
+      add_custom_target(sm64ds_intro_movie DEPENDS "${_intro_movie}")
+      list(APPEND _castle_disc_root_files "${_intro_movie}")
+      list(APPEND _castle_disc_deps sm64ds_intro_movie)
+    endif()
+
     add_executable(sm64ds_intro
       src/intro.c
       runtime/render/pose.c
@@ -373,6 +467,9 @@ if(SM64DS_BUILD_CASTLE)
       "${SM64DS_INTRO_DIR}/intro_2d.c"
       "${SM64DS_INTRO_DIR}/intro_audio.c")
     target_include_directories(sm64ds_intro PRIVATE runtime "${SM64DS_INTRO_DIR}")
+    if(_intro_movie)
+      target_compile_definitions(sm64ds_intro PRIVATE SM64DS_HAS_LIBSATURN_INTRO_MOVIE=1)
+    endif()
     target_link_libraries(sm64ds_intro PRIVATE LibSaturn::Saturn)
     libsaturn_configure_executable(sm64ds_intro)
     libsaturn_add_binary(sm64ds_intro)

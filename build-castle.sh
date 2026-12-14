@@ -7,6 +7,8 @@ sdk=${LIBSATURN_PREFIX:-$root/../saturn-prefix}
 source=${LIBSATURN_SOURCE:-$root/../lib-saturn}
 compiler=${LIBSATURN_TOOLCHAIN_ROOT:-$root/../saturn-tools/bin}
 python3 tools/prepare_intro.py --rom "$rom" --out private/intro
+python3 tools/prepare_stage_music.py --rom "$rom" --out private/audio
+python3 tools/prepare_stage_sfx.py --rom "$rom" --out private/audio
 python3 tools/prepare_castle.py --rom "$rom" --out private/castle \
   --merge-quads --vertex-colors --lut4 \
   --max-edge 48 --chunk-size 128 --max-tile-size 48 \
@@ -63,6 +65,7 @@ cmake -S . -B build/castle -G Ninja \
   "-DSM64DS_GENERATED_DIR=$root/private/castle" \
   "-DSM64DS_STAGE_MANIFEST=$root/private/stage_targets.cmake" \
   "-DSM64DS_INTRO_DIR=$root/private/intro" \
+  "-DSM64DS_MUSIC_DIR=$root/private/audio" \
   "-DSM64DS_BOB_BOSS_DIR=$root/private/bob_boss" \
   -DSM64DS_BUILD_CASTLE=ON -DSM64DS_VISUAL_DIAGNOSTICS=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build/castle --target sm64ds_intro_disc sm64ds_castle_disc sm64ds_castle_1f_disc sm64ds_castle_b1_stage_bin sm64ds_castle_b1_disc sm64ds_bob_stage_bin sm64ds_bob_disc sm64ds_bob_boss_stage_bin sm64ds_bob_boss_disc sm64ds_garden_stage_bin sm64ds_garden_disc sm64ds_wf_stage_bin sm64ds_wf_disc sm64ds_jrb_stage_bin sm64ds_jrb_disc sm64ds_ccm_stage_bin sm64ds_ccm_disc --parallel 4
