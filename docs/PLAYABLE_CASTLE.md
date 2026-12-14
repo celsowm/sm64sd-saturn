@@ -6,8 +6,9 @@ exterior. The castle moat uses the original `MC_WATER` actor collision and
 supports swimming and the underwater tint. Original player states, the rest of
 CLPS surface behavior, doors, actors, sound and missions remain open.
 
-The disc boots through a real SM64DS-style intro (`0.BIN`): the Nintendo boot
-logo and MARIO 64 DS IPL wordmark splash, then the animated title screen with
+The disc boots through a LibSaturn Cinepak logo movie (`LSINTRO.MOV`), then a
+real SM64DS-style intro (`0.BIN`): the Nintendo boot logo and MARIO 64 DS IPL
+wordmark splash, then the animated title screen with
 the Mario and Yoshi face demos, orbiting Power Star, scrolling VDP2 clouds and
 the TITLE/PEACH ADX music, then Princess Peach's letter with voice clips,
 before handing off to the castle grounds.
@@ -16,7 +17,7 @@ before handing off to the castle grounds.
 
 ```sh
 ./build-castle.sh                     # private/sm64ds_usa.nds
-./play-castle.sh                      # Mednafen + local BIOS
+./play-game.sh                        # Mednafen + local BIOS
 ```
 
 The build script accepts an alternate ROM as its first argument. Defaults use

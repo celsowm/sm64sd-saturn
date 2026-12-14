@@ -6,7 +6,7 @@ Experimental, source-level port to a **stock Sega Saturn**, referencing [sm64ds-
 
 ```sh
 ./build-castle.sh   # Uses the local private/sm64ds_usa.nds
-./play-castle.sh
+./play-game.sh
 ```
 
 D-pad moves, A jumps, B runs, L/R rotates the camera, C resets and Start
