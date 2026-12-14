@@ -31,8 +31,8 @@ See [build, measurements and limitations](docs/PLAYABLE_CASTLE.md).
 | `emit.py` | LibSaturn C/H model, skin, skeleton and clip export |
 | `skybox.py` | bounded camera-relative static skybox conversion and textures |
 | `cli.py` | argument validation, input/output orchestration |
-| `runtime/sm64ds_pose.c` | Saturn-side scale sampling and parent-first T·R·S world matrices |
-| `runtime/sm64ds_background.c` | Camera-centred static skybox, separate palette and safe scene admission |
+| `runtime/render/pose.c` | Saturn-side scale sampling and parent-first T·R·S world matrices |
+| `runtime/render/background.c` | Camera-centred static skybox, separate palette and safe scene admission |
 | `src/viewer.c` | Saturn model, indexed textures, animated skin, optional skybox, camera and telemetry |
 
 **Status:** 42/42 tests pass with the locally supplied ASME USA Rev.00 ROM. All **450/450** top-level BMDs and **52/52** nested NARC BMDs parse without exemptions; all ten previously missing skyboxes export as textured static C/H.  The generated Mario model has 16 joints, 131 rigid vertices, 246 VDP1 faces and 208 deduplicated indexed8 texture tiles (~52 KiB pixel payload). The castle target has now booted in Ymir and Mednafen; see the playable prototype notes above.

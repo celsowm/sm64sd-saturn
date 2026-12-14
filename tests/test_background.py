@@ -26,13 +26,13 @@ class BackgroundHostTests(unittest.TestCase):
             subprocess.run([
                 shutil.which('cc'),'-std=c11','-Wall','-Wextra','-Werror',
                 '-I',str(ROOT/'tests/host_shim'),'-I',str(ROOT/'runtime'),
-                str(ROOT/'runtime/sm64ds_background.c'),
+                str(ROOT/'runtime/render/background.c'),
                 str(ROOT/'tests/host_background.c'),
                 '-o',str(executable)],check=True,capture_output=True,text=True)
             subprocess.run([str(executable)],check=True,capture_output=True,text=True)
 
     def test_camera_background_pass_precedes_actors(self):
-        h=(ROOT/'runtime/sm64ds_background.h').read_text()
+        h=(ROOT/'runtime/render/background.h').read_text()
         self.assertIn('#define SM64DS_BACKGROUND_PASS 0u',h)
         # Ascending passes draw first: sky, the far side of a water surface, the water, actors.
         self.assertIn('#define SM64DS_FAR_WATER_PASS 1u',h)

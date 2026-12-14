@@ -55,7 +55,7 @@ Keep the ROM and all derived captures, oracle dumps and generated data private.
 | Strange character shape | Skeleton path uses quaternion conversion, scale streams, rigid skin anchors and a separate head attachment. | Matrix/vertex parity at fixed clip frames, head transform and stable foot placement. |
 
 Primary local references: `geometry.py`, `bmd.py`, `textures.py`, `skinning.py`,
-`emit.py`, `prepare_castle.py`, `runtime/sm64ds_pose.c`, `src/castle.c`;
+`emit.py`, `prepare_castle.py`, `runtime/render/pose.c`, `src/castle.c`;
 SDK `src/graphics/3d/scene/faces.cpp`,
 `src/graphics/3d/rendering/indexed.cpp`, `include/saturn/scene3d_faces.h`;
 decomp `src/engine/model/ModelComponents.cpp` and `port/ntr/gx.cpp`.
@@ -842,7 +842,7 @@ occlusion regressions are demonstrated.
 
 A second opt-in experiment (`SM64DS_DIAG_GEOMETRIC_DEPTH`) gates a depth-key
 adjustment on projected triangle comparisons. The fixed-point comparator in
-`runtime/sm64ds_painter.c` clips the screen-space triangle intersection and
+`runtime/render/painter.c` clips the screen-space triangle intersection and
 checks perspective-correct depth at its vertices. It returns ambiguous for
 crossing or nearly coincident depth planes. Its host tests include thin
 triangles, where clipping roundoff can otherwise produce the wrong answer.
@@ -1360,3 +1360,407 @@ still use the mesh approximation. The support ordering experiment produced
 an identical image in the sampled entrance pose and remains disabled in
 the playable build. Private captures and logs are under
 `private/castle-play-repair/`.
+
+## Flat-slab subdivision retest (2026-12-12)
+
+Item 1 of the sequence in the castle review (large flat grass and carpet slabs
+falling back to RGB) was retested with a bounded LibSaturn grid split:
+`--sdk-split-grid 64 --split-radius 48` around the default spawn, on top of the
+shipped `--max-edge 48` build.
+
+- Scene: render faces 1,984 -> 7,210; largest chunk 85 -> 297 faces;
+  support planes 1,267 -> 4,745.
+- Link: fails. `sm64ds_castle.elf` overflows High WRAM by 214,916 bytes and Low
+  WRAM by 371,452 bytes.
+
+So a bounded split does not fit the current Saturn memory layout, and it would
+also raise CPU cost in an already CPU-bound (about 9 FPS) scene. The slab fix
+has to come from the runtime clipper (near-plane 3D clipping of ground faces in
+LibSaturn), or from a memory restructuring that moves the scene queue, not from
+more offline subdivision. The experiment output was removed; the shipped
+`private/castle` data is unchanged.
+
+## Frame profile after the clipping and camera changes (2026-12-12)
+
+`tools/profile_castle_frames.py --routes controls` (emulator, not hardware):
+about 56.6 ms CPU per draw, VDP1 wait 0.02 ms, so the frame is CPU-bound.
+
+- castle 20.3 ms (35.9%), flush 18.8 ms (33.2%), actor 6.1 ms (10.7%),
+  support 4.1 ms (7.3%), skin 2.8 ms, sim 2.5 ms.
+- Hot symbols: `submit_instance` 9.9%, `side_clip_piece` 7.9% (near-plane
+  clipping, the slab problem), `order_support_behind_actor` 6.7%,
+  `slave_chunks_begin` 3.9%, `sat_scene3d_program_run_sh2` 2.8%,
+  `sat_water_plane_build` 2.1%, `push_walls` 1.9%, `safe_projection` 1.8%,
+  `draw_textured_quad` 1.8%.
+
+The `order_support_behind_actor` share is a regression from the fix-up change:
+the old early-out skipped the walk in most frames, and the new gate runs it
+whenever any face was near-clipped. Making it cheaper (for example, recording
+the fallback faces during submission instead of re-walking the castle queue)
+is the first frame-rate step. Reducing `side_clip_piece` depends on the
+lib-saturn clipper.
+
+## DS camera measurements and the Saturn camera (2026-12-12)
+
+Goal: a 1:1 follow camera. No DS decompilation of the camera was found, so
+the numbers come from DS RAM (camera actor 0x02169560: look-at +0x80, eye
++0x8C; DS units x 0.064) across 16 dumps plus stepped walk scripts
+(`camsample.py` style: load state, run N frames, peek).
+
+Verified and applied in `src/castle.c`:
+- FOV is always 46 degrees vertical (was 60).
+- At rest on flat ground: eye 44.6 behind and 21.7 above Mario's feet;
+  look-at 10.3 above his feet and 4.5 ahead of him (pitch 13 degrees).
+  The Saturn camera used 8 up / 65 back / 38 up.
+
+Ported as a fit (`camera_smooth_eye`, `camera_slope_tilt` in `src/castle.c`): the eye
+closes ~14% of its gap per 60 Hz step (settle ~40 frames, from the stop-and-settle
+samples) and its height tracks the floor slope along the view (-4.7/unit uphill,
++7.5/unit downhill, from the 20-degree uphill/downhill walks); collision is re-run
+on the lagging eye. These constants are fits, not DS code.
+
+Measured (the camera is not a constant offset):
+- Walking, the eye trails: back 44.6 -> 46.4 on flat ground, 48.5 uphill.
+- Terrain changes the rest pose: flat 21.7 up / pitch -13.1; ground rising
+  ahead 20.0 up / pitch -9.4 (-7.4 while walking uphill); the slope captures
+  sit 29.5 up / pitch -22.4. The eye height follows Mario's ground height
+  with a lag of a few tens of frames; after he stops it settles in about
+  40 frames (eye back 48.5 -> 45.1, up 17.9 -> 20.0).
+- Still to compare: wall/ceiling collision response, L-button recentre,
+  the DS X-button zoom (the Saturn near/far toggle has no DS equivalent).
+
+Also ported (DS L/X sampling): X toggles the DS high pose (47.8 back, 33.9 up,
+pitch 24, replaces the old near/far toggle; HUD shows H/N); `camera_follow`
+turns the view toward Mario's heading at ~0.33 deg per 60 Hz step while he
+moves and recentres behind him on Saturn Z (DS L; up to 5 deg/step, easing
+out). Saturn L/R still rotate the camera by hand.
+
+Also ported from the 7-walk DS sampling: the eye closes in fast (~16%/step)
+when Mario walks away but backs off slowly (~3%/step) when he walks toward it
+(DS back distance fell to 34-37 and held); the yaw drift toward his heading
+continues while he stands still (DS converged to his facing within ~300 frames
+after short walks). The pre-existing blocked-camera hold reverts yaw, so the
+drift stalls where the forward candidate is blocked.
+
+Not matched: three DS walks toward the camera stopped drifting at camera yaw
+96.6 (unexplained, possibly level geometry); wall/ceiling response has not been
+compared against the DS; the Saturn screen is 320x224 (DS 256x192), so the
+vertical view matches and the horizontal view is wider. Same-pose check at
+ds-slope after all changes: framing, scale and Mario size match at rest; the
+DS capture is mid-slide at pitch 22 where Saturn rests at 13.
+
+### DS camera code leads (2026-12-12, from `ds-slope-ram.bin`)
+
+Camera actor 0x02169560 (id 0x14C): vtable 0x02084C64 (18 entries, ARM9 main).
+Entry 6 (0x0200DE20) copies look/eye/up (+0x80..+0x94) to the previous-frame
+copies (+0xC8..+0xDC); entry 9 (0x0200D968, to 0x0200DDE0) is the per-frame
+manager (sound/flags, previous-state handling), not the follow solver.
+Fields: +0x110 target actor, +0x138/+0x13C/+0x140 tables (0x02093108 is a
+function-pointer table, 0x02084E3C a parameter block), +0x148 a 328-byte
+heap object, +0x154 flags, +0x178 yaw/pitch word. The follow solver that
+writes the eye (+0x8C) has not been located yet; disassembly uses
+`arm-none-eabi-objdump -D -b binary -marm --adjust-vma=0x02000000` on the RAM
+dump. Porting the exact solver needs that function (and the collision
+routine it calls) decompiled; until then the Saturn camera uses the fits
+above.
+
+Solver leads found by scanning the RAM dump for stores to camera +0x8C/+0x90/
++0x94 (cluster 0x02008000-0x0200D000, one routine per camera mode):
+- 0x0200AEB4: a far/overview mode. Look-at = (obj.x, (obj.y + cam[+0x9C])/2,
+  obj.z); eye = look-at + sin/cos(angle) * 0x015A6F80 (5,510 DS units) with
+  eye.y = cam[+0x9C] + 0x008F7690 (2,295 DS units); clamps to a bounds record
+  and writes pitch 0x0E38 (20 deg). Not the Mario follow camera.
+- 0x0200C318 (uses parameter block 0x02084E3C): a distance/target solver with
+  a distance clamp 0x100000..0x180000 (256-384 DS units) and a x1.5 scale when
+  flag bit 1 of cam[+0x154] is set. A second user of the block is 0x0200CEA4.
+- Parameter block 0x02084E3C holds 0xAEC00 (175.0 DS units, close to the
+  measured eye-above-look height of 178), 0x94780, 0x1B4E0, 0xDFE60, 0x131D00.
+The Mario follow solver is probably among the remaining routines near
+0x02008000-0x0200CF44 (0x020084E4, 0x02008704, 0x0200905C, 0x020090C0,
+0x02009810, 0x0200A290, 0x0200AAAC, 0x0200AB7C, 0x0200B4C4, 0x0200B6C4,
+0x0200B8C0, 0x0200BDAC, 0x0200CC14, 0x0200CF44). Identifying the active mode
+needs a PC trace or a write watchpoint on cam[+0x8C], which the headless
+runner does not provide yet.
+
+### DS follow camera found and decompiled (2026-12-12)
+
+A write watch on the camera eye (`DS_WATCH=021695EC:12`, already supported by
+DSperate) while Mario walks shows the eye is written by the function at
+0x02009E60 (camera mode function-pointer table 0x02093108[2]). Ghidra
+(headless, `private/ds-camera-decomp/Dec.java`, JDK from Homebrew) decompiles
+it; the output is kept under `private/ds-camera-decomp/` (ROM-derived, not
+committed). What it shows:
+- The camera is a per-zone system, not a fixed offset. `0x0200C5F0` picks a
+  camera zone record from the level (zone type 2 = fixed position) and a
+  parameter block (default 0x02084E3C: [7]=0xDFE60, [8]=0x131D00 are the max
+  and min 3D distances in DS units, scaled x1.5 by flags 0x154 bit 1 or 0x80,
+  and by 0x0200AE40 near the X-pose case).
+- It tracks the 3D eye-to-look distance (0x020517BC) and eases it toward the
+  wanted distance with the approach routine 0x020392F4 (rate, limit, step), so
+  the lag is distance-based, not positional.
+- The look yaw (+0x17C) turns toward the follow yaw with 0x02039290/0x02039918;
+  pitch/zone special cases go through 0x0200B080, 0x0200B514, 0x0200B71C,
+  0x0200BAAC and 0x0200B914; collision uses a 0x02035xxx ray-test helper set
+  (0x02035BD8/0x02036A18/0x02035B38) with a 0x3E8000 probe offset above the
+  target.
+A faithful port therefore needs: the helper routines (approach, angle
+difference, vector length/normalise, ray test), the five mode functions, the
+level's camera-zone records (which the Saturn converter does not export), and
+the DS collision query. That is a project, not a tweak.
+
+#### What the decompiled solver actually does (read from `follow_solver_02009e60.c`)
+
+All values are DS fix12 (1.0 = 4096, angles 65536 = 360 degrees). Helpers:
+- `0x020392F4 approach(v, target, ratio, maxStep, minStep)`: delta =
+  (target - v) * ratio / 4096; if |delta| < maxStep it steps by minStep toward
+  the target (clamped at it), else it moves by delta clamped to maxStep.
+- `0x020391B0` is the angle version (divisor, max step, min step).
+- `0x020093F4` scales a distance by the camera zoom at +0x104.
+Solver outline (default Mario mode):
+1. Look-at (+0x98) = Mario position; wanted yaw = Mario's facing + 180 deg.
+2. Yaw (+0x17C) eases to it with divisor 0x14, max 0x64 (0.55 deg/frame) and
+   min 0x28 (0.22 deg/frame) when the eye is inside its distance window, with
+   max 0x600 when Mario is far outside it; L button (0x2000..) and zone flags
+   (+0x154 & 0x60) force fixed 0x400 (5.6 deg) steps: that is the recentre.
+3. The 3D eye-to-look distance is eased toward the zone's min/max (param
+   block [7], [8]) at ratio 0x400 (25% per frame, step cap = distance + 32).
+4. The eye height eases (ratio 0x300, max step 0x14000, min 0x100) toward a
+   target taken from ground rays (probes 0x32000-0x3E8000 above the target and
+   the eye): ground height under the look-at plus a zone offset (0x138000, or
+   0x1E8000 when flag bit 1), floored by the floor under the eye - this is the
+   terrain-dependent pitch seen in the DS samples.
+5. Wall handling: rays from look-at to eye with 0x32000/0x100000 vertical
+   offsets and 0x80000 clearance; the camera is pulled in, not swung round.
+6. Zones (`0x0200C5F0`) come from the level's camera-zone records and the
+   triangle's CLPS camera bytes (+0x65C/+0x660 on Mario), which select among
+   parameter blocks (0x02084C18, 0x02084C28, 0x02084E3C and others) and the
+   five special mode functions.
+Not yet recovered: the zone/block selection data, the remaining special modes
+(0x0200B080/B514/B71C/BAAC/B914), and the DS ray/collision helper set
+(0x02035xxx / 0x02036xxx / 0x02037xxx).
+
+Look-at: `0x0200BE48` (written at 0x0200C244/C254/C2F4 per the write watch) sets
+the look-at (+0x80/+0x84/+0x88) from Mario's position plus an offset
+(+0xA4/+0xA8/+0xAC) that is Mario's facing rotated look-ahead (param block
+[5]), ground-probed with rays 0x32000 above and 0x100000 below, then smoothed
+(x 0xF80/4096 per frame vertically, a 0x600-scaled step toward zero
+horizontally). Decompiled output: `private/ds-camera-decomp/lookat_solver_0200be48.log`.
+
+`tools/ds_camera_trace.py` turns a `DS_WATCH=021695E0:48` write log into per-frame
+camera state (target, look-ahead offset, eye-look horizontal/vertical, yaw).
+First traces (flat walk): the look-ahead offset (+0xA4..+0xAC) is 0 at rest and
+becomes 70.1 DS units opposite Mario's heading once he moves; the 3D eye-look
+distance eases from 788 to ~813 DS units over ~30 frames. The exact parameter
+values (zoom at +0x104 and the block fields) still have to be matched before
+the model reproduces these numbers.
+
+Port step 1 (src/castle.c `camera_ds_follow`): replaced the fitted lag/slope-tilt
+gains with the decoded DS rules: 3D eye-look distance window [36.8, 50.2] with
+25%/step easing to the nearer limit, eye height easing 0x300/4096 per step
+(max 20 DS units) toward ground+21.7 (33.9 with X). Offline model against the
+DS forward-walk trace: max error 3.3 units (target 0). Still fitted: yaw drift
+and recentre; still missing: zone-driven limits, wall pull-in rays, special modes.
+
+Port step 2: yaw now uses the DS angle ease (0x020391B0: step = diff/20, capped
+at 0x64, minimum 0x28 with snap) in 16-bit angle units. Timing correction: the
+DS camera updates once per 33 ms (ARM9 cycle deltas of ~2.24M between writes to
++0x17C), i.e. the DS runs its game and camera at 30 Hz. The earlier "per 60 Hz
+step" figures in this document are really per 30 Hz step; the Saturn camera now
+runs the follow/yaw rules on alternate 60 Hz sim steps. DS yaw trace (+0x17C,
+per DS step): ramp 10..160 while Mario turns, then ~100-115 in the steady
+drift, consistent with the 0x64 cap; the ~160 plateau is not yet explained.
+
+Port step 3: the eye is now persistent (it reuses `previous_camera_eye`) instead of
+being rebuilt rigidly from Mario every step, so it lags like the DS: look-ahead is
+applied first, the 3D eye-look distance window eases the stored eye, the stored
+eye is placed along the eased yaw, and the wall pull-in only affects the drawn
+eye. Probe measurement (`probe --watch-write <camera addr>:24:<frame>`, symbol
+from `sh2eb-elf-nm`; the log is capped, so sample short windows): rest h=49.5,
+dy=11.5 (DS 49.1/11.4, match); walking h=48.9, dy=11.4, D=50.2 (DS 50.9/10.8,
+D=52.0: the DS settles above the limit, ours sits on it; Mario's walk speed also
+differs between the runs). One sample at frame ~312 showed h=56, unexplained.
+
+Resolved from step 3: the eye settles above the distance limit by about four
+times Mario's speed per DS step (25% ease), so the walking distance depends on
+Mario's speed. Saturn's 56.8 sample matches this (Saturn walk 1.5 units per DS
+step -> ~6 over the 50.2 limit); DS walking is 9, then 17 DS units per step
+(~1.08 units per DS step, ~0.54 per 60 Hz step) giving the 52.0 observed. The
+camera rule is therefore consistent; the remaining difference is that Saturn's
+walk is 0.75 per 60 Hz step against the DS's ~0.54 (and a 9-unit slow phase).
+
+Port step 4: recentre (Saturn Z, DS L) now uses the same angle ease with the DS
+parameters recovered from a +0x17C trace (steps 2048 x3, 1727, 1297, 1045, 1042,
+1027, 755, then snap = divisor 4, max 0x800, min 0x400). Drift and recentre share
+`cam_ease16`. Saturn check (watch-write on `yaw`): the same 22-23 deg per
+render frame burst, tapering to a snap on arrival. The fitted 5 deg/step ramp is gone.
+
+Camera zones, decoded (not yet exported or ported). Per KCL triangle attribute:
+bits 15..18 = camera behaviour (0 = none; 2, 6..11 = special/default blocks),
+bits 6..11 = view record index (0x3f = none). A view record is 14 bytes at
+`view_table + index*14` (`0x02029FD4`); byte 0 is its type (0, 1, 3, 4, 5, 6), bytes
+2..7 are three int16 (x, y, z for type 3). The type picks a parameter block:
+type0 0x02084E8C, type1 0x02084EB4, type4 0x020850BC, type5 0x020850E4,
+type6 0x0208510C; the default block is 0x02084E3C. Block fields (32-byte
+int block + flags/shorts): [1] eye height (174.8 DS = 11.2 units, matches the
+measured rest dy), [4] 148.5/128/0, [5] 27.3/91.3/112/48/0, [7] 223.9..367.9;
+the meaning of the other fields and the distance limits (they seem to come
+from the +0x104 zoom, not the block) still has to be traced through the solver.
+The main castle has 5 view records (overlay 0x1BE4: types 2,2,7,2,2... first byte
+of each 14-byte record). Logs: private/ds-camera-decomp/{view,kcl}.log.
+
+Port step 5: camera zones are exported and drive the distance window.
+Block fields [7]/[8] are the min/max eye distance, scaled by the 0x2910/4096 zoom
+(223.9 x 2.566 x 0.064 = 36.8, 305.8 -> 50.2: exactly the fitted limits).
+Windows per block (Saturn units): default 36.8-50.2; type0 52.5-58.1; type1
+60.4-68.3; behaviour 10: 42.0-55.5; behaviour 11: 18.4-21.0; behaviour 9/2:
+57.8-63.1. `prepare_castle.py` emits `cam_clps` (behaviour<<8|view per CLPS
+index) and `cam_views` (view record types) into `castle_collision`;
+`sm64ds_last_floor_attribute()` returns the floor's CLPS index; `camera_window`
+in castle.c picks the block (view type first, then behaviour). Not yet ported:
+behaviour 7 (special look-at), the 1.5x flag (0x154 bit 1), the other block
+fields, and the cached previous-block carry-over for behaviour 0.
+
+Mario speed, measured from the DS (Up held, +0x98 target deltas per DS step):
+9 DS units for the first ~60 steps (0.288 Saturn units per 60 Hz step), then 18
+(0.576). The Saturn prototype uses 0.75 (walk) and 1.5 (B) per 60 Hz step; these
+are estimates (STAGE_ENGINE_PLAN says speeds are not decomp values), 1.3x-2.6x
+the DS. The B mask used in the DS script (66) did not change the speed, so the
+DS run speed is still unmeasured. The camera distance rule is verified
+consistent with this: the Saturn default-zone walk settles at 56-57 = 50.2 +
+4 x 1.5, as the 25% ease predicts, which also confirms the default block was
+the zone applied.
+
+Port step 6: wall behaviour. The eight side candidates (camera_choice) and the
+"hold the previous eye" branch are bypassed; the eye now pulls in along the
+look->eye ray, and a hit on a wall (|ny| < 0xb51/4096) sets a swing goal =
+wall direction + 0x8000 +- 0x4000 on the side nearer the current yaw (kept if
+an active goal is within 0x3fff), eased with divisor 0x10, max 0x200, min 0x100
+until reached, as in 0x02009E60. `sm64ds_camera_hit_normal()` returns the
+normal of the first prism hit by the camera ray. Verified only by build, unit
+tests and the castle_camera_wall scenario (camera frames Mario at the door); no
+numeric DS comparison yet, and the 96.6 deg stall is not yet reproduced.
+
+`build-castle.sh` was rerun: every stage's generated scene now carries the camera
+tables and the full disc set builds. DS wall check attempted: 900-frame DS walks
+(Up, Left, Right from the main-castle spawn state) never set the wall-swing flag
+(+0x154 bit 0x40000; only 0x0/0x1000 were written), so these routes do not hit a
+wall the DS camera swings around; a DS wall trace needs a route that makes the
+camera ray hit one (e.g. close to the castle wall or the moat edge).
+
+Wall swing, first same-pose comparison (DS spawn pose, Down held = walking toward
+the camera). DS camera yaw (+0x17C, per 20 counts): 359.4 x8, 295.9, 275.2, 262.5,
+267.5, 221.9, 215.0, 211.8, 209.8: the yaw holds for ~160 counts, swings at about
+3.2 deg per DS step (consistent with the 0x200 max), and keeps going to ~210.
+Saturn (spawn build, probe watch on `yaw`, same input): 359 -> 289, 266, 268, 280,
+270, 261, 288 at 100-count intervals: it swings the same way to ~270 but then
+oscillates 261-289 instead of continuing. Mario's path and speed differ, so the
+cause (competing swing goals on successive wall hits, or the drift pulling back
+once the swing goal is reached) is not yet isolated. Not 1:1 for walls yet.
+
+Port step 7 (drift gating, from the solver's branch structure): the eased yaw drift
+toward Mario's facing runs only while he stands still (his step this frame is 0).
+While he moves the eye is a persistent point; the yaw (+0x17C) is just the angle
+of eye - look, and the window easing changes only the distance, keeping the eye's
+direction (the lag rotates the view). Saturn follows this (`cam_moving`,
+`camera_follow` derives yaw from `previous_camera_eye`). Walk-toward-camera check
+(spawn pose, Down held, yaw sampled every 60 fields): 0, 337, 272, 252, 253, 253,
+254, 255, 255, 282. The oscillation (261-289) is gone and the yaw plateaus at ~253;
+the DS swings further (359 -> 296 -> 275 -> 262 -> 267 -> 222 -> 210) because its
+Mario (9-18 units/step) takes a different path along the walls, so the final value is
+not yet a match. The DS drift while walking sideways (179 -> 157 in 60 counts)
+comes from this lag, not from an eased drift, so the earlier fitted drift rate
+was wrong in kind.
+
+Comparison build flag `CASTLE_DS_WALK_SPEED` (-DCMAKE_C_FLAGS=-DCASTLE_DS_WALK_SPEED):
+Mario walks 0.288 units per 60 Hz step for the first 120 steps held, then 0.576 (the
+measured DS ramp). Gameplay builds keep the prototype speeds. Walk-toward-camera
+check at the DS spawn pose with this flag (Saturn yaw per 60 fields): 0, 0, 0, 292,
+270, 252, 252, 253, 253, 254, 255. DS: 359 held ~160 counts, then 296, 275, 262, 267,
+222, 215, 212, 210. The hold, the swing start and the first two swing samples now
+match within ~5 deg; the DS then keeps turning to ~210 while Saturn plateaus at ~253.
+Likely cause: once Mario is held against the wall his step is 0, the DS drift runs
+toward facing+0x8000 with its exact 16-bit facing (a 180 deg tie resolved by int16
+wrap gives a negative turn), while Saturn's integer-degree facing breaks the tie
+the other way (253 -> 255).
+
+Tie-break hypothesis tested and rejected: snapping a near-180 deg drift target to the
+exact DS tie did not change the Saturn walk-toward-camera yaw (still 252-255, 266 at
+field 1000), so it was reverted. During that plateau Saturn Mario is still moving
+(x -111 -> 21 -> 30 -> 39 -> 42 at fields 500-900), so the yaw is derived from the
+eye and no drift runs; whether the DS Mario is also sliding at that point is
+unmeasured (the DS trace recorded only the camera). Next: record the DS Mario
+position (+0x5C) alongside the yaw on the same walk and compare paths.
+
+Mario path comparison on the walk toward the camera (DS spawn pose, Down held; the
+Saturn build uses CASTLE_DS_WALK_SPEED). DS (+0x5C, x/z per 40 counts from the
+start): z 399.5 -> 487.5 by count 240 (x -77 -> -98), then x slides -120, -141, -161,
+-177, -191, -203 while z falls 487 -> 428. Saturn (per 60 fields): z 399.5 -> 487.6
+(x -80 at 440), then x -111, -145, -177, -221, -276 with z 483 -> 441. Same
+wall (z ~ 487.5), same slide direction, so the wall geometry and the swing start
+agree; Saturn's slide is faster in x and keeps its camera yaw at ~252 (DS: 267 ->
+222 -> 210), so Down (camera-relative) keeps Mario heading -x instead of curving
+back toward -z. The yaw divergence begins after the swing goal is reached while
+Mario slides; it is not the drift tie-break and not the walk speed. The next
+measurement needed is the DS eye position (+0x8C) and Mario position per step during
+counts 300-400, to see which rule rotates the DS yaw there.
+
+DS eye trace through the post-swing phase (walk toward the camera, per 8 counts,
+Saturn units): the DS eye keeps a horizontal distance of 24-30 from the look point
+(3D ~29-34, below the 36.8 minimum) with its height ~11.4 above, i.e. the stored
+eye is the wall-pulled one, and the distance window does not push it back out
+(the too-near easing lives in another branch of 0x02009E60). The yaw reads 296 ->
+262 (swing), 267, then an abrupt 267 -> 233 over 8 counts (one step of ~8 deg), then
+an eased approach 233 -> 213 (steps 3,4,2,2,2,1,2,1,1,1) toward ~210 while Mario is
+still moving. So the DS keeps drifting while he moves in this phase: the "drift only
+when stationary" gate is incomplete (the THEN branch needs dist >= the window
+minimum, which fails here, so the yaw branch runs). Ported now: the pulled eye is
+stored back (cam_eye = camera.eye). Saturn's walk result is unchanged (yaw ~252-255),
+so the abrupt 267 -> 233 step and the below-minimum branch remain to be decoded.
+
+Fast-drift attempt rejected: porting a "within 28.7 units of the look point -> yaw
+eases with max 0x600 even while moving" branch made the walk yaw chaotic (73, 129,
+117, 107, 153, 52, 283, 221 at fields 380-900) and the DS eye distance during the
+post-swing phase (3D 29-34) is above that radius anyway, so the radius/threshold
+hypothesis is unsupported. Reverted. The condition that makes the DS yaw step
+267 -> 233 and then ease to ~210 while Mario moves remains undecoded.
+
+Decoded the yaw gate of 0x02009E60 (lines 289-383 of follow_solver_02009e60.c). The
+"persistent eye" branch needs: not swinging, speed < max step, dist >= min distance
+AND horizontal dist > block field [1] x zoom (28.7). Otherwise the yaw is first set
+to atan2(eye - look), then: dist > field[1]: slow drift (max 0x64) only if Mario is
+slow; dist <= field[1]: FAST drift, max 0x600, whether moving or not. DS trace
+confirms: at counts 322-328 the yaw steps 0x706, 0x5CE, 0x5ED, 0x5E1 (fast drift)
+when the horizontal eye distance was 23.8 (<28.7). Ported (castle.c camera_follow,
+horizontal distance). Saturn walk yaw now 350/290/260/261/244/245/263/255/255 at
+fields 320-900 (DS: 359 -> 296 -> 275 -> 262 -> 267 -> 222 -> 215 -> 210): the
+earlier chaos is gone and the swing-phase values match, but the post-swing fall to
+~210 is still not reproduced (Saturn stays 244-263), so the horizontal eye distance
+probably does not drop below 28.7 on the Saturn side often enough; the eye height /
+too-near distance branch (iStack_198 < min, which also writes +0x188) is the next
+thing to compare.
+
+Why Saturn never enters the fast-drift radius: at fields 480-700 of the walk the
+Saturn horizontal eye-to-Mario distance is 36-39 (3D larger), while the DS keeps 24-30
+horizontal (3D 29-34, below the 36.8 minimum my zone window gives). So on this wall
+stretch the DS is using a smaller minimum / is pulled in closer than Saturn, not
+just drifting differently. Next check: which view record/zone and block the DS has
+selected there (camera +0x13C block, zone from the floor CLPS at x -100..-200,
+z 487) versus the one camera_window() picks for the same floor attribute.
+
+Block check (answers the zone question): the DS camera's +0x13C block pointer stays
+0x02084E3C for the whole walk (never changes). Its [7]/[8] are 0xDFE60/0x131D00,
+which scaled by the 2.628 zoom factor are exactly win[0] (2410107 / 3291854) that
+camera_window() already picks. So the zone/block pick is NOT the cause; the DS eye
+sits below the 36.8 minimum because its camera ray/pull-in shortens it (eye 29.5
+horizontal at count 304 vs Saturn 38.6 at the same spot). The remaining difference
+is therefore the wall pull-in: the DS ray hits geometry along the eye path that the
+Saturn camera_test does not (or shortens by a different margin). Next: dump the DS
+pull-in fraction/hit (0x02035bd8 result) per step and compare it with
+sm64ds_camera_fraction at the same eye/look.
+
+Fast-drift radius now measured to the look point (camera.target from the previous
+step, like the DS solver's eye - look) instead of Mario's feet. Walk yaw at fields
+320-900: 0/293/267/252/252/253/254/255/255 - the plateau is unchanged (DS ~210), so
+the eye-to-look distance on the wall stretch is still above 28.7 on Saturn. The DS
+horizontal eye-to-Mario distance there is ~33, Saturn 35-36: a 2-3 unit gap that
+needs the DS per-step eye trace to attribute (the follow ease constant vs the pull-in).

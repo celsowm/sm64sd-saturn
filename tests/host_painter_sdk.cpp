@@ -1,6 +1,6 @@
 #include <cassert>
 #include <cstdint>
-#include "sm64ds_painter.h"
+#include "render/painter.h"
 #include "src/graphics/3d/rendering/logic.hpp"
 
 static uint32_t random_word(uint32_t &state) {

@@ -1,5 +1,5 @@
 #include <assert.h>
-#include "sm64ds_painter.h"
+#include "render/painter.h"
 
 #define V(x,y,z) {(x),(y),(z)*65536}
 int main(void) {

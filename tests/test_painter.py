@@ -14,7 +14,7 @@ class PainterTest(unittest.TestCase):
             exe = Path(directory) / 'painter'
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                             '-fsanitize=undefined', '-I', str(root / 'runtime'),
-                            str(root / 'runtime/sm64ds_painter.c'),
+                            str(root / 'runtime/render/painter.c'),
                             str(root / 'tests/host_painter.c'), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
@@ -27,7 +27,7 @@ class PainterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             obj, exe = Path(directory) / 'painter.o', Path(directory) / 'check'
             subprocess.run(['cc', '-std=c11', '-I', str(root / 'runtime'), '-c',
-                            str(root / 'runtime/sm64ds_painter.c'), '-o', str(obj)], check=True)
+                            str(root / 'runtime/render/painter.c'), '-o', str(obj)], check=True)
             subprocess.run(['c++', '-std=c++17', '-I', str(root / 'runtime'),
                             '-I', str(sdk), '-I', str(sdk / 'include'),
                             str(root / 'tests/host_painter_sdk.cpp'), str(obj), '-o', str(exe)], check=True)

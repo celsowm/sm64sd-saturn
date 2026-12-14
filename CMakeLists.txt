@@ -10,8 +10,8 @@ find_package(LibSaturn 0.1 CONFIG REQUIRED)
 option(SM64DS_ENABLE_SKYBOX "Render camera-following skybox alongside Mario" OFF)
 set(viewer_sources
   src/viewer.c
-  runtime/sm64ds_pose.c
-  runtime/sm64ds_background.c
+  runtime/render/pose.c
+  runtime/render/background.c
   "${SM64DS_GENERATED_DIR}/mario_preview.c")
 if(SM64DS_ENABLE_SKYBOX)
   if(NOT EXISTS "${SM64DS_GENERATED_DIR}/skybox_preview.c" OR
@@ -48,12 +48,11 @@ if(SM64DS_BUILD_SPRITE_FIXTURE)
 endif()
 
 option(SM64DS_BUILD_CASTLE "Build the playable castle exterior" OFF)
-set(SM64DS_CASTLE_1F_DIR "" CACHE PATH "Optional generated directory for Castle 1F interior (packaged as C1F.BIN)")
-set(SM64DS_BOB_DIR "" CACHE PATH "Optional generated directory for Bob-omb Battlefield (packaged as BOB.BIN)")
+set(SM64DS_STAGE_MANIFEST "" CACHE FILEPATH "Generated enabled-stage rows from tools/stage_table.py")
+if(SM64DS_STAGE_MANIFEST AND EXISTS "${SM64DS_STAGE_MANIFEST}")
+  include("${SM64DS_STAGE_MANIFEST}")
+endif()
 set(SM64DS_BOB_BOSS_DIR "" CACHE PATH "Optional generated Bob-omb Battlefield summit spawn (packaged as BOSS.BIN)")
-set(SM64DS_GARDEN_DIR "" CACHE PATH "Optional generated Castle Courtyard (packaged as GARDEN.BIN)")
-set(SM64DS_WF_DIR "" CACHE PATH "Optional generated Whomp's Fortress (packaged as WF.BIN)")
-set(SM64DS_JRB_DIR "" CACHE PATH "Optional generated Jolly Roger Bay (packaged as JRB.BIN)")
 set(SM64DS_INTRO_DIR "" CACHE PATH "Optional generated directory for SM64DS intro (packaged as 0.BIN)")
 option(SM64DS_VISUAL_DIAGNOSTICS "Enable deterministic visual diagnostic controls" OFF)
 option(SM64DS_VDP2_SKY "Draw the castle sky as a VDP2 panorama when sky_panorama.c was generated" ON)
@@ -99,7 +98,7 @@ set(SM64DS_DIAG_FLOOR_CEILING "512" CACHE STRING "Maximum floor height for fixed
 set(SM64DS_DIAG_YAW "180" CACHE STRING "Fixed diagnostic camera yaw in degrees")
 option(SM64DS_DIAG_CLOSE_CAMERA "Use close camera for fixed diagnostic captures" ON)
 if(SM64DS_BUILD_CASTLE)
-  if(NOT EXISTS "${SM64DS_GENERATED_DIR}/castle_scene.c")
+  if(NOT EXISTS "${SM64DS_GENERATED_DIR}/stage_data.c")
     message(FATAL_ERROR "Run tools/prepare_castle.py into SM64DS_GENERATED_DIR first")
   endif()
   set(SM64DS_DIAG_EFFECTIVE_FACE_FIRST "${SM64DS_DIAG_FAR_DEPTH_FIRST}")
@@ -108,28 +107,102 @@ if(SM64DS_BUILD_CASTLE)
     set(SM64DS_DIAG_EFFECTIVE_FACE_FIRST "0")
     set(SM64DS_DIAG_EFFECTIVE_FACE_COUNT "CASTLE_FACE_COUNT")
   endif()
+  # Keep the engine module set in one place so every stage links the same
+  # runtime responsibilities; each target adds only generated stage data.
+  set(_sm64ds_stage_engine_sources
+    engine/stage.c
+    runtime/actors/actor.c runtime/actors/behaviors/chaser.c runtime/actors/behaviors/boss.c runtime/actors/behaviors/star.c runtime/actors/behaviors/coin.c runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
+    runtime/actors/player_render.c runtime/actors/render.c runtime/actors/transform.c runtime/actors/system.c runtime/player/play.c runtime/player/swim.c runtime/player/climb.c
+    runtime/world/collision.c
+    runtime/camera/controller.c
+    runtime/render/pose.c runtime/render/skinning.c runtime/render/shadow.c runtime/render/background.c runtime/render/bindings.c runtime/render/painter.c runtime/render/sky.c
+    runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c
+    runtime/render/support_order.c
+    runtime/render/slave_chunks.c runtime/render/chunks.c
+    runtime/render/diagnostics.c runtime/render/diagnostics_setup.c
+    runtime/render/diagnostics/support.c runtime/render/diagnostics/pair.c
+    runtime/render/diagnostics/geometric.c runtime/render/diagnostics/far.c
+    runtime/ui/hud.c
+    runtime/ui/pause_menu.c
+    runtime/stage/transition.c runtime/stage/warps.c runtime/stage/flow.c runtime/stage/session.c runtime/stage/profile.c runtime/stage/telemetry.c runtime/stage/frame_metrics.c runtime/stage/controls.c
+    runtime/stage/props.c runtime/stage/rooms.c
+    runtime/stage/simulation.c
+    runtime/stage/doors.c runtime/stage/paintings.c
+    runtime/stage/paintings/ripples.c runtime/stage/intro.c)
+  # The painter's support-plane pass sits on top of a nearly full High WRAM
+  # budget in Castle Grounds; size optimization keeps the extracted module
+  # from consuming the Master stack reserve.
+  set_source_files_properties(runtime/render/support_order.c PROPERTIES COMPILE_OPTIONS "-Os")
+  set_source_files_properties(
+    runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c
+    runtime/stage/paintings/ripples.c
+    runtime/stage/intro_runtime.c runtime/stage/intro_props.c
+    runtime/actors/lakitu.c runtime/actors/player_render.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
+  # The shared stage driver also runs close to the High-WRAM stack reserve;
+  # size optimization keeps its orchestration and runtime capability checks
+  # within the same memory gate across actor-heavy stages.
+  set_source_files_properties(engine/stage.c PROPERTIES COMPILE_OPTIONS "-Os")
+  function(sm64ds_select_stage_modules out_chunks out_tint out_layers out_plane
+      has_chunks has_water_layers has_water_plane)
+    if(has_chunks)
+      set(_chunks runtime/render/stage_chunks.c)
+    else()
+      set(_chunks runtime/render/stage_chunks_stub.c)
+    endif()
+    if(has_water_layers)
+      set(_tint runtime/world/water_tint.c)
+      set(_layers runtime/render/water_layers.c)
+    else()
+      set(_tint runtime/world/water_tint_stub.c)
+      set(_layers runtime/render/water_layers_stub.c)
+    endif()
+    if(has_water_plane)
+      set(_plane runtime/stage/water_plane.c)
+    else()
+      set(_plane runtime/stage/water_plane_stub.c)
+    endif()
+    set(${out_chunks} "${_chunks}" PARENT_SCOPE)
+    set(${out_tint} "${_tint}" PARENT_SCOPE)
+    set(${out_layers} "${_layers}" PARENT_SCOPE)
+    set(${out_plane} "${_plane}" PARENT_SCOPE)
+  endfunction()
+  # This dispatcher is deliberately small and stage-specialized by its
+  # generated header. Favor code size here: several legacy stages have only
+  # 32 KiB of High WRAM headroom, while chunk traversal is not the frame hot
+  # path (projection and face rasterization are).
+  set_source_files_properties(runtime/render/stage_chunks.c PROPERTIES
+    COMPILE_OPTIONS "-Os")
+  sm64ds_select_stage_modules(_castle_chunk_renderer _castle_water_tint
+    _castle_water_layers _castle_water_plane "${SM64DS_CASTLE_CHUNKED}"
+    "${SM64DS_CASTLE_WATER_LAYERS}" "${SM64DS_CASTLE_WATER_PLANE}")
   set(_castle_sources
-    src/castle.c runtime/sm64ds_actors.c runtime/sm64ds_play.c
-    runtime/sm64ds_pose.c runtime/sm64ds_background.c runtime/sm64ds_painter.c
+    ${_sm64ds_stage_engine_sources}
+    "${CMAKE_SOURCE_DIR}/${_castle_chunk_renderer}"
+    "${CMAKE_SOURCE_DIR}/${_castle_water_tint}"
+    "${CMAKE_SOURCE_DIR}/${_castle_water_layers}"
+    "${CMAKE_SOURCE_DIR}/${_castle_water_plane}"
     "${SM64DS_GENERATED_DIR}/mario_preview.c"
-    "${SM64DS_GENERATED_DIR}/castle_scene.c"
+    "${SM64DS_GENERATED_DIR}/stage_data.c"
     "${SM64DS_GENERATED_DIR}/mario_head.c")
-  # The VDP2 panorama replaces the VDP1 skybox mesh, whose huge faces all take
-  # the scene flush's clipping fallback. Diagnostic builds keep the mesh.
+  file(GLOB _castle_actor_sources "${SM64DS_GENERATED_DIR}/actor_*.c")
+  list(APPEND _castle_sources ${_castle_actor_sources})
+  # Outdoor stages use a VDP2 panorama; indoor stages have no sky asset.
   set(_castle_vdp2_sky 0)
-  if(SM64DS_VDP2_SKY AND NOT SM64DS_VISUAL_DIAGNOSTICS AND
-     EXISTS "${SM64DS_GENERATED_DIR}/sky_panorama.c")
+  if(SM64DS_VDP2_SKY AND EXISTS "${SM64DS_GENERATED_DIR}/sky_panorama.c")
     set(_castle_vdp2_sky 1)
     list(APPEND _castle_sources "${SM64DS_GENERATED_DIR}/sky_panorama.c")
-  else()
-    list(APPEND _castle_sources "${SM64DS_GENERATED_DIR}/skybox_preview.c")
   endif()
-  set(_castle_includes runtime "${SM64DS_GENERATED_DIR}")
-  if(EXISTS "${SM64DS_GENERATED_DIR}/lakitu_actor.c")
+  set(_castle_includes runtime src "${SM64DS_GENERATED_DIR}")
+  if(EXISTS "${SM64DS_GENERATED_DIR}/lakitu_actor.h" AND NOT SM64DS_VISUAL_DIAGNOSTICS)
     list(APPEND _castle_sources
+      runtime/actors/lakitu.c
+      runtime/stage/intro_audio_stub.c runtime/stage/intro_runtime.c runtime/stage/intro_props.c
       "${SM64DS_GENERATED_DIR}/lakitu_actor.c"
       "${SM64DS_GENERATED_DIR}/warp_pipe.c"
       "${SM64DS_GENERATED_DIR}/castle_intro_sfx.c")
+  else()
+    list(APPEND _castle_sources runtime/stage/intro_runtime_stub.c)
   endif()
   if(SM64DS_INTRO_DIR AND EXISTS "${SM64DS_INTRO_DIR}/intro_audio_meta.h")
     list(APPEND _castle_includes "${SM64DS_INTRO_DIR}")
@@ -137,6 +210,8 @@ if(SM64DS_BUILD_CASTLE)
   add_executable(sm64ds_castle ${_castle_sources})
   target_include_directories(sm64ds_castle PRIVATE ${_castle_includes})
   target_compile_definitions(sm64ds_castle PRIVATE
+    SM64DS_CAMERA_STATE_LOW=1
+    SM64DS_PROPS_WRAM_LOW=1
     SM64DS_VDP2_SKY=${_castle_vdp2_sky}
     SM64DS_VISUAL_DIAGNOSTICS=$<BOOL:${SM64DS_VISUAL_DIAGNOSTICS}>
     SM64DS_DIAG_OBJECTS=${SM64DS_DIAG_OBJECTS}
@@ -185,50 +260,42 @@ if(SM64DS_BUILD_CASTLE)
   libsaturn_add_binary(sm64ds_castle)
   set(_castle_disc_root_files "")
   set(_castle_disc_deps "")
-  if(SM64DS_CASTLE_1F_DIR AND EXISTS "${SM64DS_CASTLE_1F_DIR}/castle_scene.c")
-    add_executable(sm64ds_castle_1f src/castle.c runtime/sm64ds_actors.c runtime/sm64ds_play.c
-      runtime/sm64ds_pose.c runtime/sm64ds_background.c runtime/sm64ds_painter.c
-      "${SM64DS_CASTLE_1F_DIR}/mario_preview.c"
-      "${SM64DS_CASTLE_1F_DIR}/castle_scene.c"
-      "${SM64DS_CASTLE_1F_DIR}/mario_head.c")
-    target_include_directories(sm64ds_castle_1f PRIVATE runtime "${SM64DS_CASTLE_1F_DIR}")
-    target_compile_definitions(sm64ds_castle_1f PRIVATE
-      SM64DS_VISUAL_DIAGNOSTICS=0
-      SM64DS_DIAG_SHOW_UI=0)
-    target_link_libraries(sm64ds_castle_1f PRIVATE LibSaturn::Saturn)
-    libsaturn_configure_executable(sm64ds_castle_1f)
-    libsaturn_add_binary(sm64ds_castle_1f)
-    libsaturn_add_disc(sm64ds_castle_1f NAME sm64ds_castle_1f)
-    set(_c1f_bin "${CMAKE_CURRENT_BINARY_DIR}/C1F.BIN")
-    add_custom_command(OUTPUT "${_c1f_bin}"
-      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_BINARY_DIR}/sm64ds_castle_1f.app.bin" "${_c1f_bin}"
-      DEPENDS sm64ds_castle_1f
-      COMMENT "Staging C1F.BIN for multi-stage Saturn disc"
-      VERBATIM)
-    add_custom_target(sm64ds_castle_1f_stage_bin DEPENDS "${_c1f_bin}")
-    list(APPEND _castle_disc_root_files "${_c1f_bin}")
-    list(APPEND _castle_disc_deps sm64ds_castle_1f_stage_bin)
-  endif()
   # Generic stage: prepare_castle.py --stage <name> output in <dir>.
-  function(sm64ds_add_stage target dir bin)
-    set(_src src/castle.c runtime/sm64ds_play.c runtime/sm64ds_pose.c
-      runtime/sm64ds_background.c runtime/sm64ds_painter.c
-      runtime/sm64ds_actors.c
-      "${dir}/mario_preview.c" "${dir}/castle_scene.c" "${dir}/mario_head.c")
+  function(sm64ds_add_stage target dir bin camera_low has_chunks has_water_layers has_water_plane)
+    sm64ds_select_stage_modules(_stage_chunk_renderer _stage_water_tint
+      _stage_water_layers _stage_water_plane "${has_chunks}"
+      "${has_water_layers}" "${has_water_plane}")
+    set(_src ${_sm64ds_stage_engine_sources}
+      "${CMAKE_SOURCE_DIR}/${_stage_chunk_renderer}"
+      "${CMAKE_SOURCE_DIR}/${_stage_water_tint}"
+      "${CMAKE_SOURCE_DIR}/${_stage_water_layers}"
+      "${CMAKE_SOURCE_DIR}/${_stage_water_plane}"
+      "${dir}/mario_preview.c" "${dir}/stage_data.c" "${dir}/mario_head.c")
     set(_sky 0)
     if(SM64DS_VDP2_SKY AND EXISTS "${dir}/sky_panorama.c")
       set(_sky 1)
       list(APPEND _src "${dir}/sky_panorama.c")
-    else()
-      list(APPEND _src "${dir}/skybox_preview.c")
     endif()
     file(GLOB _actor_src "${dir}/actor_*.c")
-    list(APPEND _src runtime/sm64ds_actors.c ${_actor_src})
+    list(APPEND _src ${_actor_src})
+    if(EXISTS "${dir}/lakitu_actor.h")
+      list(APPEND _src
+        runtime/actors/lakitu.c
+        runtime/stage/intro_audio_stub.c runtime/stage/intro_runtime.c runtime/stage/intro_props.c
+        "${dir}/lakitu_actor.c" "${dir}/warp_pipe.c" "${dir}/castle_intro_sfx.c")
+    else()
+      list(APPEND _src runtime/stage/intro_runtime_stub.c)
+    endif()
+    if(EXISTS "${dir}/actor_bombhei.c")
+      list(APPEND _src runtime/actors/behaviors/bombhei.c)
+    endif()
     add_executable(${target} ${_src})
-    target_include_directories(${target} PRIVATE runtime "${dir}")
+    target_include_directories(${target} PRIVATE runtime src "${dir}")
     target_compile_definitions(${target} PRIVATE SM64DS_VDP2_SKY=${_sky}
       SM64DS_VISUAL_DIAGNOSTICS=0 SM64DS_DIAG_SHOW_UI=0)
+    if(camera_low)
+      target_compile_definitions(${target} PRIVATE SM64DS_CAMERA_STATE_LOW=1)
+    endif()
     target_link_libraries(${target} PRIVATE LibSaturn::Saturn)
     libsaturn_configure_executable(${target})
     libsaturn_add_binary(${target})
@@ -244,40 +311,61 @@ if(SM64DS_BUILD_CASTLE)
       DEPENDS ${target} VERBATIM)
     add_custom_target(${target}_stage_bin DEPENDS "${_bin}")
   endfunction()
-  if(SM64DS_BOB_DIR AND EXISTS "${SM64DS_BOB_DIR}/castle_scene.c")
-    sm64ds_add_stage(sm64ds_bob "${SM64DS_BOB_DIR}" BOB.BIN)
-    list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/BOB.BIN")
-    list(APPEND _castle_disc_deps sm64ds_bob_stage_bin)
+  if(SM64DS_STAGE_MANIFEST AND EXISTS "${SM64DS_STAGE_MANIFEST}")
+    list(LENGTH SM64DS_ENABLED_STAGE_NAMES _stage_count)
+    foreach(_rows IN ITEMS SM64DS_ENABLED_STAGE_TARGETS SM64DS_ENABLED_STAGE_BINS
+                           SM64DS_ENABLED_STAGE_DIRS SM64DS_ENABLED_STAGE_CAMERA_LOW
+                           SM64DS_ENABLED_STAGE_CHUNKED SM64DS_ENABLED_STAGE_WATER_LAYERS
+                           SM64DS_ENABLED_STAGE_WATER_PLANE)
+      list(LENGTH ${_rows} _row_count)
+      if(NOT _row_count EQUAL _stage_count)
+        message(FATAL_ERROR "Stage manifest lists must have the same number of rows")
+      endif()
+    endforeach()
+    if(_stage_count GREATER 0)
+      math(EXPR _stage_last "${_stage_count}-1")
+      foreach(_index RANGE 0 ${_stage_last})
+        list(GET SM64DS_ENABLED_STAGE_NAMES ${_index} _stage_name)
+        list(GET SM64DS_ENABLED_STAGE_TARGETS ${_index} _stage_target)
+        list(GET SM64DS_ENABLED_STAGE_BINS ${_index} _stage_bin)
+        list(GET SM64DS_ENABLED_STAGE_DIRS ${_index} _stage_dir)
+        list(GET SM64DS_ENABLED_STAGE_CAMERA_LOW ${_index} _camera_low)
+        list(GET SM64DS_ENABLED_STAGE_CHUNKED ${_index} _stage_chunks)
+        list(GET SM64DS_ENABLED_STAGE_WATER_LAYERS ${_index} _stage_water_layers)
+        list(GET SM64DS_ENABLED_STAGE_WATER_PLANE ${_index} _stage_water_plane)
+        get_filename_component(_stage_dir "${_stage_dir}" ABSOLUTE
+          BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(EXISTS "${_stage_dir}/stage_data.c")
+          sm64ds_add_stage(${_stage_target} "${_stage_dir}" ${_stage_bin} ${_camera_low}
+            ${_stage_chunks} ${_stage_water_layers} ${_stage_water_plane})
+          list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/${_stage_bin}")
+          list(APPEND _castle_disc_deps ${_stage_target}_stage_bin)
+        else()
+          message(STATUS "Skipping enabled stage ${_stage_name}: ${_stage_dir}/stage_data.c is missing")
+        endif()
+      endforeach()
+    endif()
   endif()
-  if(SM64DS_BOB_BOSS_DIR AND EXISTS "${SM64DS_BOB_BOSS_DIR}/castle_scene.c")
+  if(SM64DS_BOB_BOSS_DIR AND EXISTS "${SM64DS_BOB_BOSS_DIR}/stage_data.c")
     # Same course, Mario spawns at the summit: a short route to the boss.
-    sm64ds_add_stage(sm64ds_bob_boss "${SM64DS_BOB_BOSS_DIR}" BOSS.BIN)
+    list(FIND SM64DS_ENABLED_STAGE_NAMES "bombhei_map" _bob_stage_index)
+    if(_bob_stage_index LESS 0)
+      message(FATAL_ERROR "The optional BoB boss target requires bombhei_map in the stage manifest")
+    endif()
+    list(GET SM64DS_ENABLED_STAGE_CAMERA_LOW ${_bob_stage_index} _bob_camera_low)
+    list(GET SM64DS_ENABLED_STAGE_CHUNKED ${_bob_stage_index} _bob_chunks)
+    list(GET SM64DS_ENABLED_STAGE_WATER_LAYERS ${_bob_stage_index} _bob_water_layers)
+    list(GET SM64DS_ENABLED_STAGE_WATER_PLANE ${_bob_stage_index} _bob_water_plane)
+    sm64ds_add_stage(sm64ds_bob_boss "${SM64DS_BOB_BOSS_DIR}" BOSS.BIN
+      ${_bob_camera_low} ${_bob_chunks} ${_bob_water_layers} ${_bob_water_plane})
     list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/BOSS.BIN")
     list(APPEND _castle_disc_deps sm64ds_bob_boss_stage_bin)
-  endif()
-  if(SM64DS_GARDEN_DIR AND EXISTS "${SM64DS_GARDEN_DIR}/castle_scene.c")
-    # Phase-7 rollout stage 1: Castle Courtyard.
-    sm64ds_add_stage(sm64ds_garden "${SM64DS_GARDEN_DIR}" GARDEN.BIN)
-    list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/GARDEN.BIN")
-    list(APPEND _castle_disc_deps sm64ds_garden_stage_bin)
-  endif()
-  if(SM64DS_WF_DIR AND EXISTS "${SM64DS_WF_DIR}/castle_scene.c")
-    # Phase-7 rollout stage 2: Whomp's Fortress.
-    sm64ds_add_stage(sm64ds_wf "${SM64DS_WF_DIR}" WF.BIN)
-    list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/WF.BIN")
-    list(APPEND _castle_disc_deps sm64ds_wf_stage_bin)
-  endif()
-  if(SM64DS_JRB_DIR AND EXISTS "${SM64DS_JRB_DIR}/castle_scene.c")
-    # Phase-7 rollout stage 3: Jolly Roger Bay.
-    sm64ds_add_stage(sm64ds_jrb "${SM64DS_JRB_DIR}" JRB.BIN)
-    list(APPEND _castle_disc_root_files "${CMAKE_CURRENT_BINARY_DIR}/JRB.BIN")
-    list(APPEND _castle_disc_deps sm64ds_jrb_stage_bin)
   endif()
   if(SM64DS_INTRO_DIR AND EXISTS "${SM64DS_INTRO_DIR}/mario_face.c")
     add_executable(sm64ds_intro
       src/intro.c
-      runtime/sm64ds_pose.c
-      runtime/sm64ds_background.c
+      runtime/render/pose.c
+      runtime/render/background.c
       "${SM64DS_INTRO_DIR}/mario_face.c"
       "${SM64DS_INTRO_DIR}/yoshi_face.c"
       "${SM64DS_INTRO_DIR}/intro_star.c"
@@ -297,7 +385,7 @@ if(SM64DS_BUILD_CASTLE)
       DEPENDS sm64ds_castle
       COMMENT "Staging EXT.BIN for multi-stage Saturn disc"
       VERBATIM)
-    add_custom_target(sm64ds_castle_stage_ext DEPENDS "${_ext_bin}")
+    add_custom_target(sm64ds_stage_desc_ext DEPENDS "${_ext_bin}")
 
     # Direct Castle Grounds disc for isolated testing (0.BIN = sm64ds_castle)
     libsaturn_add_disc(sm64ds_castle NAME sm64ds_castle_direct
@@ -309,7 +397,7 @@ if(SM64DS_BUILD_CASTLE)
     libsaturn_add_disc(sm64ds_intro NAME sm64ds_castle
       ROOT_FILES "${_ext_bin}" ${_castle_disc_root_files}
       ROOT_DIRS "${_intro_audio_dir}"
-      DEPENDS sm64ds_castle_stage_ext ${_castle_disc_deps})
+      DEPENDS sm64ds_stage_desc_ext ${_castle_disc_deps})
   else()
     libsaturn_add_disc(sm64ds_castle NAME sm64ds_castle
       ROOT_FILES ${_castle_disc_root_files}

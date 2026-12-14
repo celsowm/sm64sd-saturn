@@ -382,7 +382,7 @@ The route only holds for the disc built from the same sources, because the
 probe is deterministic per build. After any change to game logic, rerun
 `--verify-only` before encoding.
 
-Fixes made while building the route (in `runtime/sm64ds_play.c` and
+Fixes made while building the route (in `runtime/player/play.c` and
 `src/castle.c`):
 
 - Terrace climb: the first landing is taken deeper (`climb_start`), so the

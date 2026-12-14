@@ -1,4 +1,4 @@
-#include "sm64ds_play.h"
+#include "player/player.h"
 #include <assert.h>
 #include <stdio.h>
 #define O 65536
@@ -14,7 +14,7 @@ int main(void) {
     uint32_t offsets[17];uint16_t indices[48];
     for(int i=0;i<17;++i)offsets[i]=i*3;
     for(int i=0;i<48;++i)indices[i]=i%3;
-    sm64ds_collision_t w={prisms,offsets,indices,3,4,4,0,0,0,0u,0};
+    sm64ds_collision_t w={prisms,offsets,indices,3,4,4,0,0,0,0u,0,0,0,0,0};
     int32_t y;
     assert(sm64ds_floor(&w,10*O,10*O,O,&y)&&y==0);
     sat_vec3_t normal={0};
@@ -136,7 +136,7 @@ int main(void) {
     uint32_t soffsets[17];uint16_t sindices[16];
     for(int i=0;i<17;++i)soffsets[i]=i;
     for(int i=0;i<16;++i)sindices[i]=0;
-    sm64ds_collision_t sw={slope_prisms,soffsets,sindices,1,4,4,0,0,(1u<<13),0u,0};
+    sm64ds_collision_t sw={slope_prisms,soffsets,sindices,1,4,4,0,0,(1u<<13),0u,0,0,0,0,0};
     int32_t sy=0;
     assert(sm64ds_floor(&sw,40*O,20*O,100*O,&sy));
     sm64ds_player_t sp={.spawn={40*O,sy,20*O}};
@@ -174,7 +174,7 @@ int main(void) {
         const int32_t float_y=-(O*512/100);
         /* Three 32-unit cells along x, each listing every prism. */
         uint32_t woff[4]={0,4,8,12};uint16_t windex[12]={0,1,2,3,0,1,2,3,0,1,2,3};
-        sm64ds_collision_t ww={water_prisms,woff,windex,4,3,1,0,0,0u,(1u<<2),0};
+        sm64ds_collision_t ww={water_prisms,woff,windex,4,3,1,0,0,0u,(1u<<2),0,0,0,0,0};
         int32_t surface=0;
         assert(sm64ds_water_surface(&ww,30*O,10*O,-20*O,&surface)&&surface==0);
         assert(!sm64ds_water_surface(&ww,30*O,10*O,O,&surface));

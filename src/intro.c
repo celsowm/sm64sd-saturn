@@ -1,7 +1,7 @@
 /* SM64DS Sega Saturn Intro Binary (0.BIN):
  *   Act I  — Boot Splash + Interactive 3D Title Screen (Mario Face Demo + Star + VDP2 Clouds + TITLE.ADX)
  *   Act II — Princess Peach's Letter (Parchment Card + 3D Animated Peach + PEACH.ADX + Voice Clips)
- *   Handoff — sat_exec_keep_display("EXT.BIN", entrance = SM64DS_ENTRANCE_INTRO)
+ *   Handoff — sat_exec_keep_display("EXT.BIN", entrance = STAGE_ENTRANCE_INTRO)
  */
 #include <stdint.h>
 
@@ -40,9 +40,10 @@
 #include "mario_face.h"
 #include "yoshi_face.h"
 #include "peach_actor.h"
-#include "sm64ds_background.h"
-#include "sm64ds_pose.h"
-#include "sm64ds_stage_handoff.h"
+#include "render/background.h"
+#include "render/pose.h"
+#include "stage/transfer.h"
+#include "ui/loading.h"
 
 /* Strip unused PCM/IMA/resident codecs to save High WRAM; stream CRI ADX from CD. */
 SAT_MUSIC_CODECS_ADX_FROM_DISC_ONLY;
@@ -493,14 +494,14 @@ static void exec_castle_grounds(uint8_t entrance, int keep_display) {
          * before reading the next stage. sat_exec_keep_display preserves it
          * over the disc read; sat_exec blanks the display but it still shows
          * for the frame that precedes the read. */
-        static sm64ds_loading_t loading;
-        sm64ds_loading_init(&loading);
+        static loading_screen_t loading;
+        loading_screen_init(&loading);
         INTRO_MUST(sat_vdp1_set_erase_transparent());
         INTRO_MUST(sat_begin_frame());
-        sm64ds_loading_frame(&loading, "NOW LOADING", "EXT.BIN", 60u);
+        loading_screen_draw(&loading, "NOW LOADING", "EXT.BIN", 60u);
         INTRO_MUST(sat_end_frame());
-        sm64ds_warp_arg_t arg = {
-            .magic = SM64DS_WARP_MAGIC,
+        stage_handoff_t arg = {
+            .magic = STAGE_HANDOFF_MAGIC,
             .entrance = entrance,
             .hud_mode = 0u,
             .close_camera = 1u,
@@ -729,7 +730,7 @@ int main(void) {
                         int16_t f = (int16_t)(-((int32_t)title_leave_ticks * 255) / 8);
                         set_fade_offset(f);
                         if (title_leave_ticks >= 9u) {
-                            exec_castle_grounds(SM64DS_ENTRANCE_DEFAULT, 0);
+                            exec_castle_grounds(STAGE_ENTRANCE_DEFAULT, 0);
                             /* Fallback if EXT.BIN absent */
                             title_leaving = 0u;
                             set_fade_offset(0);
@@ -781,7 +782,7 @@ int main(void) {
                     ++peach_leave_ticks;
                     set_fade_offset((int16_t)(((int32_t)peach_leave_ticks * 255) / 16));
                     if (peach_leave_ticks >= 18u) {
-                        exec_castle_grounds(SM64DS_ENTRANCE_INTRO, 1);
+                        exec_castle_grounds(STAGE_ENTRANCE_INTRO, 1);
                         /* Standalone disc fallback: loop cleanly back to Title */
                         state = INTRO_STATE_TITLE;
                         state_ticks = 0u;

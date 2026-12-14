@@ -101,8 +101,8 @@ class Castle1fPipelineTests(unittest.TestCase):
             self.assertGreater(duration, 0)
 
     def test_generated_ripple_arrays(self):
-        hdr = (ROOT / "private/castle_1f/castle_scene.h").read_text()
-        src = (ROOT / "private/castle_1f/castle_scene.c").read_text()
+        hdr = (ROOT / "private/castle_1f/stage_data.h").read_text()
+        src = (ROOT / "private/castle_1f/stage_data.c").read_text()
         self.assertIn("#define CASTLE_RIPPLE_COUNT 4u", hdr)
         self.assertIn("#define CASTLE_RIPPLE_GRID 8u", hdr)
         self.assertIn("#define CASTLE_RIPPLE_CELLS (CASTLE_RIPPLE_GRID*CASTLE_RIPPLE_GRID)", hdr)
@@ -124,17 +124,17 @@ class Castle1fPipelineTests(unittest.TestCase):
             self.assertFalse(set(runs[a]) & set(runs[b]))
         waves = [tuple(int(x) for x in re.findall(r"\d+", m)) for m in re.findall(
             r"\{(\d+,\d+,\d+,\d+,\d+)\}", re.search(
-                r"const castle_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))]
+                r"const stage_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))]
         self.assertEqual(len(waves), 4)
         for row in waves:
             self.assertEqual(len(row), 5)
             self.assertEqual(row[4], 60)                 # duration kept raw
 
     def test_generated_wave_rows_match_rom_table_scaled(self):
-        src = (ROOT / "private/castle_1f/castle_scene.c").read_text()
+        src = (ROOT / "private/castle_1f/stage_data.c").read_text()
         waves = [tuple(int(x) for x in re.findall(r"\d+", m)) for m in re.findall(
             r"\{(\d+,\d+,\d+,\d+,\d+)\}", re.search(
-                r"const castle_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))]
+                r"const stage_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))]
         rom_rows = castle_1f_wave_table(self.fs)
         rom = rom_rows[3]            # width step 6 selects row 3 (see _ripple_wave_row)
         self.assertEqual(len(set(waves)), 1)
@@ -149,10 +149,10 @@ class Castle1fPipelineTests(unittest.TestCase):
         # Port of castle_ripple_height: the wavefront, the amplitude decay
         # and the falloff are all integer fixed-point maths on the generated
         # wave rows.
-        src = (ROOT / "private/castle_1f/castle_scene.c").read_text()
+        src = (ROOT / "private/castle_1f/stage_data.c").read_text()
         row = [tuple(int(x) for x in re.findall(r"\d+", m)) for m in re.findall(
             r"\{(\d+,\d+,\d+,\d+,\d+)\}", re.search(
-                r"const castle_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))][0]
+                r"const stage_ripple_wave_t castle_ripple_waves\[CASTLE_RIPPLE_COUNT\]=\{(.*?)\};", src, re.S).group(1))][0]
         amp, phase_step, wavelength, radius, duration = row
 
         def height(dist, elapsed, phase=0):

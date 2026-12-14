@@ -53,7 +53,7 @@ Pending: real SH-2/installed SDK link, emulator rendering/parity, material alpha
 
 ## Background scene integration (2026-11-10)
 
-- `runtime/sm64ds_background.c/.h` implements camera-eye translation,
+- `runtime/render/background.c/.h` implements camera-eye translation,
   static asset initialization and upload-once textures. It checks all face
   material mappings, capacity and overflow before scene submission.
 - Skybox indexed8 palette defaults to **bank 1**; Mario is **bank 0**.

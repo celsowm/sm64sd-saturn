@@ -12,8 +12,8 @@
 #include <saturn/scene.h>
 #include <saturn/color.h>
 #include <saturn/vdp1.h>
-#include "sm64ds_pose.h"
-#include "sm64ds_background.h"
+#include "render/pose.h"
+#include "render/background.h"
 #ifndef SM64DS_ENABLE_SKYBOX
 #define SM64DS_ENABLE_SKYBOX 0
 #endif

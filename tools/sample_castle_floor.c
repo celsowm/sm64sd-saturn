@@ -1,12 +1,12 @@
 /* Scan locally generated collision for continuous sloped-floor samples.
- * Build on the host with the generated castle_scene.c and sm64ds_play.c;
+ * Build on the host with the generated stage_data.c and player/play.c;
  * it calls the same fixed-point floor query as the Saturn prototype. */
 #include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "castle_scene.h"
+#include "stage_data.h"
 
 int main(int argc,char **argv) {
     if(argc==5 && !strcmp(argv[1],"--point")) {

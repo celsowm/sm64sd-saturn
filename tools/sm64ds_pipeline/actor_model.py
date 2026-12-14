@@ -45,7 +45,10 @@ def _area(vs, f):
 
 def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, max_size=24,
                max_depth=280, one_sided=True, behavior=0, speed=0.0, range_=0.0, radius=0.0, fuse_steps=0, blast=0.0, hp=0, top=0.0, stun_steps=0, unlock_by='', coin_value=0, star_bit=0):
-    """Return (C source, report). `placements` = [(x, y, z, yaw_deg)] in Saturn units."""
+    """Return (C source, report). Placements are (x, y, z, yaw[, param[, area]]).
+
+    Area 255 means the stage-level list and is visible in every area.
+    """
     bmd = convert_bmd(fs.read(bmd_path))
     rw = rest_world(bmd)
     verts = []
@@ -90,8 +93,10 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
     unlock_decl = f'extern sm64ds_actor_kind_t actor_kind_{unlock_by.lower()};' if unlock_by else ''
     unlock_init = f'.unlock=&actor_kind_{unlock_by.lower()}.defeated,' if unlock_by else ''
     star_init = f'.star_bit={star_bit},' if star_bit else ''
+    hooks = (',.init=sm64ds_bombhei_init,.update=sm64ds_bombhei_update,.grab=sm64ds_bombhei_grab'
+             if behavior == 7 else '')
     c = [f'/* Generated actor kind {name} from {bmd_path}. Private ROM data. */',
-         '#include "sm64ds_actors.h"', unlock_decl,
+         '#include "actors/actor.h"', unlock_decl,
          f'static const sat_vec3_t {name}_vertices[]={{', ',\n'.join(_vec(v) for v in verts), '};',
          f'static const uint16_t {name}_faces[]={{', _rows([i for f in faces for i in f]), '};']
     for i, t in enumerate(texs):
@@ -116,6 +121,8 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
         bb_init = ''
     c += [f'static const sat_vec3_t {name}_positions[]={{', ',\n'.join(_vec(p[:3]) for p in placements), '};',
           f'static const int16_t {name}_yaw[]={{', _rows([p[3] for p in placements]), '};',
+          f'static const uint8_t {name}_variant[]={{', _rows([(p[4] & 7) if len(p) > 4 else 0 for p in placements]), '};',
+          f'static const uint8_t {name}_area[]={{', _rows([p[5] if len(p) > 5 else 255 for p in placements]), '};',
           f'static sat_vec3_t {name}_v[{V}],{name}_w[{V}];',
           f'static uint16_t {name}_idx[{F * 4}],{name}_fm[{F}];',
           f'static sat_vdp1_texture_t {name}_tex[{T}];',
@@ -126,13 +133,15 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
           f'static sat_vec3_t {name}_pos[{n}];static int16_t {name}_yawv[{n}];',
           f'static uint8_t {name}_st[{n}];static uint16_t {name}_tm[{n}];',
           f'static int32_t {name}_vx[{n}],{name}_vy[{n}],{name}_vz[{n}];',
+          f'static uint16_t {name}_ang[{n}],{name}_tgt[{n}],{name}_turn[{n}];',
           f'sm64ds_actor_kind_t actor_kind_{name}={{',
-          f'.name="{name}",.model=&{name}_model,.positions={name}_positions,.yaw_deg={name}_yaw,.count={n},',
+          f'.name="{name}",.model=&{name}_model,.positions={name}_positions,.yaw_deg={name}_yaw,.area={name}_area,.count={n},',
           f'.one_sided={int(one_sided)},.max_depth={max_depth},',
           f'.v={name}_v,.w={name}_w,.idx={name}_idx,.fm={name}_fm,.tex={name}_tex,.mat={name}_mat,',
           f'.proj={name}_proj,.prog={name}_prog,.worlds={name}_worlds,.vcap={V},.fcap={F},.tcap={T},',
           f'.behavior={behavior},.speed={_fx(speed)},.range={_fx(range_)},.radius={_fx(radius)},.fuse_steps={fuse_steps},.blast={_fx(blast)},.hp={hp},.top={_fx(top)},.stun_steps={stun_steps},.coin_value={coin_value},{star_init}{unlock_init}{bb_init}',
           f'.pos={name}_pos,.yaw_live={name}_yawv,.st={name}_st,.tm={name}_tm,'
-          f'.vx={name}_vx,.vy={name}_vy,.vz={name}_vz}};', '']
+          f'.vx={name}_vx,.vy={name}_vy,.vz={name}_vz,'
+          f'.variant={name}_variant,.ang={name}_ang,.tgt={name}_tgt,.turn={name}_turn{hooks}}};', '']
     return '\n'.join(c), {'kind': name, 'bmd': bmd_path, 'count': n, 'vertices': V, 'faces': F,
                           'textures': T, 'billboard_vertices': len(billboard), 'texture_bytes': lut_count * 32 + sum(len(t.pixels) for t in texs)}

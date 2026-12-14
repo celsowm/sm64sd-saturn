@@ -176,43 +176,88 @@ def level_props(fs: Filesystem, stage: str, star: int = 1):
     from .level_objects import DS_TO_SATURN_SCALE as k, LevelProp
     lv = read_level(fs, stage)
     trees, signs = [], []
-    for lists in [lv.level_lists] + lv.area_lists:
+    for area, lists in [(None, lv.level_lists), *enumerate(lv.area_lists)]:
         for lst in lists:
             if lst.star not in (0, star):
                 continue
             if lst.category == 5:
                 for idp, x, y, z in lst.records:
                     if idp & 0x1FF == OBJ_TREE:
-                        trees.append(LevelProp(OBJ_TREE, (x * k, y * k, z * k), 0, idp >> 9))
+                        trees.append(LevelProp(OBJ_TREE, (x * k, y * k, z * k),
+                                               0, idp >> 9, 255 if area is None else area))
             elif lst.category == 0:
                 for oid, x, y, z, _rx, ry, _rz, param in lst.records:
                     if oid == OBJ_TATEFUDA:
                         signs.append(LevelProp(OBJ_TATEFUDA, (x * k, y * k, z * k),
-                                               round(ry * 360 / 65536) % 360, param))
+                                               round(ry * 360 / 65536) % 360, param,
+                                               255 if area is None else area))
     return trees, signs
 
 
-def actor_placements(fs: Filesystem, stage: str, wanted, star: int = 1):
+def actor_placements(fs: Filesystem, stage: str, wanted, star: int | None = 1,
+                     with_param: bool = False, with_area: bool = False):
     """{key: [(x, y, z, yaw_deg)]} in Saturn units. `wanted` maps a key to
-    (actor name, exact star filter or 0 for the usual star 0 + selected star);
-    a plain iterable of names means (name, 0)."""
+    (actor name, exact star filter, 0 for the usual star 0 + selected star,
+    or None for every star list). `LEVEL_DOOR` selects level-exit door records
+    (types 1/6/7 or the stage-exit volume) from category 9.
+    a plain iterable of names means (name, 0). With `with_param` each tuple
+    gains the object's 16-bit param word (0 for category-5 records). With
+    `with_area`, it also gains the level area index (255 for level-global lists)."""
     from .actors import actor_names, obj_to_actor_table
     from .level_objects import DS_TO_SATURN_SCALE as k
     table, names = obj_to_actor_table(fs), actor_names()
     lv = read_level(fs, stage)
     spec = wanted if isinstance(wanted, dict) else {w: (w, 0) for w in wanted}
     out = {w: [] for w in spec}
-    for lists in [lv.level_lists] + lv.area_lists:
+    if lv.area_count > 32:
+        raise ValueError(f'{stage} has {lv.area_count} areas; runtime area masks support 32')
+    for area, lists in [(None, lv.level_lists), *enumerate(lv.area_lists)]:
         for lst in lists:
-            if lst.star not in (0, star) or lst.category not in (0, 5):
+            if lst.category not in (0, 5, 9):
                 continue
             for rec in lst.records:
                 if lst.category == 5:
-                    oid, (x, y, z), yaw = rec[0] & 0x1FF, rec[1:4], 0
+                    oid, (x, y, z), yaw, param = rec[0] & 0x1FF, rec[1:4], 0, 0
+                    name = names.get(table[oid]) if oid < len(table) else None
+                    placement_area=255 if area is None else area
+                elif lst.category == 9:
+                    x,y,z,ry,p1,param=rec
+                    yaw=round(ry*360/65536)%360
+                    name='LEVEL_DOOR' if param in (1,6,7) or z*k < -300.0 else None
+                    placement_area=(p1>>12)&0xF
                 else:
-                    oid, (x, y, z), yaw = rec[0], rec[1:4], round(rec[5] * 360 / 65536) % 360
-                name = names.get(table[oid]) if oid < len(table) else None
+                    oid, (x, y, z), yaw, param = (rec[0], rec[1:4],
+                                                  round(rec[5] * 360 / 65536) % 360, rec[7])
+                    name = names.get(table[oid]) if oid < len(table) else None
+                    placement_area=255 if area is None else area
                 for key, (actor, only) in spec.items():
-                    if name == actor and (not only or lst.star == only):
-                        out[key].append((x * k, y * k, z * k, yaw))
+                    if only is None:
+                        star_matches=True
+                    elif only:
+                        star_matches=lst.star==only
+                    else:
+                        star_matches=star is None or lst.star in (0,star)
+                    if name == actor and star_matches:
+                        placement=(x * k, y * k, z * k, yaw)
+                        if with_param:
+                            placement+=(param,)
+                        if with_area:
+                            placement+=(placement_area,)
+                        out[key].append(placement)
+    return out
+
+
+def view_types(fs: Filesystem, stage: str) -> list[int]:
+    """Type byte of each 14-byte level view record (camera zone), in order.
+
+    Records are at view_table + index*14 (DS 0x02029FD4); the type picks the
+    camera parameter block. Empty when the stage has no view list.
+    """
+    lv = read_level(fs, stage)
+    ram, data = read_arm9_overlay(fs, lv.overlay_id)
+    out = []
+    for lst in lv.lists(4):
+        for i in range(lst.count):
+            at = lst.raw_offset + 14 * i
+            out.append(data[at] if at < len(data) else 0xFF)
     return out

@@ -15,7 +15,7 @@ The public source tree contains a **local-ROM asset compiler** and a LibSaturn *
 - `skinning.py`: inverse-rest local anchors for up to 3 weighted influences, Q15 weights, quantization and rigid-first vertex layout.
 - `emit.py`: generated LibSaturn model/skeleton/skin/clip descriptors and private C/H output.
 - `skybox.py`: validated static skybox exporter and power-of-two camera-relative normalization.
-- `runtime/sm64ds_pose.c`: interpolated BCA scales in 16.16; builds world matrices in parent-first order (T×R×S) for `sat_skin_update_mesh` without modifying the LibSaturn API.
+- `runtime/render/pose.c`: interpolated BCA scales in 16.16; builds world matrices in parent-first order (T×R×S) for `sat_skin_update_mesh` without modifying the LibSaturn API.
 - `src/viewer.c`: actual LibSaturn API wiring for model validation, texture uploads, animated mesh, canonical scene and orbit camera.
 
 Each step consumes a source-data buffer or explicit IR; no hidden global asset state, runtime ROM parsing on Saturn, duplicated SDK, or implicit malloc in the Saturn program.
@@ -66,7 +66,7 @@ BCA translation/rotation are emitted in existing `sat_skeleton_clip_t`. Scale is
 
 ## Native viewer integration
 
-`CMakeLists.txt` accepts `SM64DS_GENERATED_DIR=/private/derived/sm64ds`. It builds the viewer against an **installed LibSaturn SDK**, including `runtime/sm64ds_pose.c` and `src/viewer.c`. Viewer validates source assets, allocates actor-owned scratch buffers, samples pose/scale, recomputes matrices, calls `sat_skin_update_mesh`, and queues its textured mesh through `sat_scene_submit_instance`. Camera and clip switching are live.
+`CMakeLists.txt` accepts `SM64DS_GENERATED_DIR=/private/derived/sm64ds`. It builds the viewer against an **installed LibSaturn SDK**, including `runtime/render/pose.c` and `src/viewer.c`. Viewer validates source assets, allocates actor-owned scratch buffers, samples pose/scale, recomputes matrices, calls `sat_skin_update_mesh`, and queues its textured mesh through `sat_scene_submit_instance`. Camera and clip switching are live.
 
 **Validation still required:** running this code through a genuine SH-2 cross compiler, linking against the currently installed SDK, booting ISO in Ymir/Mednafen, visually comparing Mario against the upstream PC native port and measuring VDP1 command/VRAM/time budgets. The development container has no `sh2eb-elf-*` compiler, no installed LibSaturn prefix and no emulator. C syntax checked against *matching host declarations* does not prove native compatibility.
 

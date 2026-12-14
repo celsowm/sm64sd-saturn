@@ -1,6 +1,52 @@
-# Reproduces the blocked approach from the Castle 1F lobby to the first
-# painting room. Use the unified disc and inject the Castle 1F application.
+# Inject Castle 1F directly, allow its heavy startup to finish, then reach the
+# internal type-2 door and jump sideways into the Bob-omb Battlefield painting.
+# Probe-authored timings; the final capture must show active BOB.BIN telemetry.
 0 NONE
-20 UP+LEFT+B
-180 RIGHT+UP+B
-500 NONE
+900 LEFT
+950 LEFT
+1000 LEFT+UP
+1050 UP
+1100 LEFT+UP
+1150 LEFT+UP
+1200 NONE
+1700 LEFT+UP
+1800 NONE
+2000 RIGHT+UP
+2050 NONE
+2200 LEFT+UP
+2220 NONE
+2600 LEFT
+2680 NONE
+2900 UP
+3000 NONE
+4100 LEFT
+4120 NONE
+5100 LEFT+A
+5130 NONE
+6200 RIGHT
+6250 NONE
+7600 RIGHT+A
+7660 NONE
+8500 LEFT+UP
+8530 NONE
+10000 UP
+10020 NONE
+12000 UP+A
+12001 UP
+12030 LEFT
+12097 DOWN+LEFT
+12190 LEFT+UP+A
+12191 LEFT+UP
+12231 UP
+12240 NONE
+14000 UP+RIGHT
+14050 UP+RIGHT+A
+14051 UP+RIGHT
+14100 NONE
+16000 LEFT+UP
+16050 NONE
+19000 UP
+19025 NONE
+22000 UP+RIGHT+A
+22010 UP+RIGHT
+22050 NONE

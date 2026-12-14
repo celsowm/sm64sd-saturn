@@ -19,7 +19,9 @@ ROUTES = {'controls': ('castle_route.pad', 790), 'orbit': ('castle_orbit.pad', 7
           'bob_climb': ('bob_climb.pad', 950), 'bob_summit': ('bob_boss_fight.pad', 510),
           'bob_route': ('bob_route.pad', 840), 'bob_orbit': ('bob_orbit.pad', 720),
           'garden_walk': ('garden_walk.pad', 260), 'wf_walk': ('wf_walk.pad', 260),
-          'jrb_walk': ('jrb_walk.pad', 260), 'jrb_orbit': ('jrb_orbit.pad', 720)}
+          'jrb_walk': ('jrb_walk.pad', 260), 'jrb_orbit': ('jrb_orbit.pad', 720),
+          'ccm_spawn': ('ccm_spawn.pad', 300),
+          'ccm_walk': ('ccm_walk.pad', 360)}
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -1,0 +1,7 @@
+# Castle Grounds -> Castle 1F -> Castle Grounds through the shared stage-flow handoff.
+# L+R+Z starts the generated stage warp; leave time for the loading screen and sat_exec.
+0 NONE
+140 L+R+Z
+170 NONE
+450 L+R+Z
+480 NONE

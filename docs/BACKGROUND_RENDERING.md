@@ -16,7 +16,7 @@ indexed8 face textures. These are visual backgrounds, **not collision meshes**.
 
 ## Runtime behavior
 
-The independent `runtime/sm64ds_background.h/.c`:
+The independent `runtime/render/background.h/.c`:
 
 - Validates face/texture mapping and caller-owned buffer capacities before
   uploading geometry/textures **once at startup**.

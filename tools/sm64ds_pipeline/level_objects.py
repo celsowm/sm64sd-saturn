@@ -20,6 +20,7 @@ class LevelProp:
     position: tuple[float, float, float]
     yaw_deg: int = 0
     param: int = 0
+    area: int = 255  # 255 means the stage-level object list (all areas)
 
 
 @dataclass(frozen=True)
@@ -281,6 +282,7 @@ def extract_castle_1f_objects(fs: Filesystem) -> Castle1fObjects:
                         position=pos,
                         yaw_deg=yaw,
                         param=param,
+                        area=room,
                     ))
                     toad_rooms.append(room)
 
@@ -330,3 +332,32 @@ def extract_clps_slippery_mask(fs: Filesystem, overlay_id: int) -> int:
 def extract_clps_water_mask(fs: Filesystem, overlay_id: int) -> int:
     """Bitmask of CLPS indices whose word0 carries the water bit (0x20)."""
     return extract_clps_masks(fs, overlay_id)[1]
+
+
+def extract_clps_camera(fs: Filesystem, overlay_id: int) -> list[int]:
+    """Per-CLPS camera word for up to 32 attribute indices.
+
+    The DS camera reads two fields of the triangle's CLPS word0
+    (0x020363A4 / 0x020363C4): bits 15..18 = camera behaviour (0 = none),
+    bits 6..11 = view record index (0x3f = none). Packed here as
+    (behaviour << 8) | view.
+    """
+    _ram, data = read_arm9_overlay(fs, overlay_id)
+    best_off, best_count, pos = -1, 0, 0
+    while True:
+        idx = data.find(b"CLPS", pos)
+        if idx < 0:
+            break
+        pos = idx + 4
+        if idx + 8 > len(data):
+            continue
+        entry_sz, count = struct.unpack_from("<HH", data, idx + 4)
+        if entry_sz == 8 and count > best_count and idx + 8 + count * 8 <= len(data):
+            best_off, best_count = idx + 8, count
+    if best_off < 0:
+        raise FormatError(f"CLPS table not found in ARM9 overlay {overlay_id}")
+    out = []
+    for i in range(min(best_count, 32)):
+        lo = struct.unpack_from("<I", data, best_off + i * 8)[0]
+        out.append((((lo >> 15) & 0xF) << 8) | ((lo >> 6) & 0x3F))
+    return out

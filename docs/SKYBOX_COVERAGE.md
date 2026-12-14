@@ -50,7 +50,7 @@ Remaining: SH-2 compile, installed LibSaturn package link, Ymir/Mednafen images,
 ## Viewer integration (2026-11-10)
 
 The static exporter now defaults to indexed8 **palette bank 1**, reserving
-bank 0 for Mario. The new independent `runtime/sm64ds_background.c` uses
+bank 0 for Mario. The new independent `runtime/render/background.c` uses
 one-time texture upload, camera-relative translation, no backface culling,
 pass 0 background (Mario pass 1), and bounds-checked queue admission.
 Build with `-DSM64DS_ENABLE_SKYBOX=ON` after privately generating

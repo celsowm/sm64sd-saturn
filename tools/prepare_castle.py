@@ -13,7 +13,7 @@ from sm64ds_pipeline.cli import main as convert
 from sm64ds_pipeline.emit import emit_model
 from sm64ds_pipeline.kcl import Prism, decode_kcl
 from sm64ds_pipeline.actor_model import bake_actor
-from sm64ds_pipeline.level import actor_placements, level_props, read_level, stage_overlay
+from sm64ds_pipeline.level import actor_placements, level_props, read_level, stage_overlay, view_types
 from actor_registry import ACTORS
 from stage_table import BY_NAME, STAGES, castle_1f_entrance
 from sm64ds_pipeline.sdat import SdatArchive, resample_wave_s8
@@ -26,14 +26,15 @@ from sm64ds_pipeline.sdk_split import split_nearby
 from sm64ds_pipeline.quad_merge import merge_coplanar_quads
 from sm64ds_pipeline.adaptive_bake import adaptive_bakes, adaptive_lut4_bakes
 from sm64ds_pipeline.support_planes import support_planes
-from sm64ds_pipeline.skinning import rest_world, mv
 from sm64ds_pipeline.level_objects import (
     CASTLE_1F_OVERLAY_ID,
     DS_TO_SATURN_SCALE,
     CASTLE_GROUNDS_OVERLAY_ID,
+    DoorPlacement,
     castle_1f_wave_table,
     extract_castle_1f_objects,
     extract_clps_masks,
+    extract_clps_camera,
 )
 
 
@@ -44,11 +45,21 @@ def fx(value):
     return result
 
 
+def _filter_actor_params(kind, placements):
+    param_filter = ACTORS[kind].param_filter
+    if param_filter is None:
+        return placements
+    mask, expected = param_filter
+    return [placement for placement in placements
+            if (placement[4] & mask) == expected]
+
+
 def vec(value):
     return '{' + ','.join(str(fx(v)) for v in value) + '}'
 
 
 RIPPLE_GRID = 8  # 8x8 tile grid per rippling painting (VDP1 sub-textures)
+SUPPORTED_STAGES = tuple(s.name for s in STAGES if s.profile != 'skip')
 
 
 def _ds412_to_fx16(value: int) -> int:
@@ -84,7 +95,7 @@ def hex_array(values, size=12):
 
 
 def _build_castle_props(fs: Filesystem, stage: str):
-    """Billboard trees and wooden signs of an outdoor stage as compact LUT4 assets."""
+    """Build the outdoor stage's billboard tree asset; signs use actor kinds."""
     trees, signs = level_props(fs, stage)
 
     # Billboard tree: derive exact world quad extents from bomb_tree.bmd at 0.5x actor scale
@@ -124,36 +135,9 @@ def _build_castle_props(fs: Filesystem, stage: str):
     tree_texs, tree_luts, tree_lut_cnt, _ = index_bakes_lut4([BakedTexture(w_crop, h_crop, crop_px)], groups=[0])
     tree_bytes = tree_lut_cnt * 32 + len(tree_texs[0].pixels)
 
-    # Wooden signpost: obj_tatefuda.bmd at 0.5x actor scale, quad-merged and LUT4-baked.
-    sign_bmd = convert_bmd(fs.read('data/normal_obj/obj_tatefuda/obj_tatefuda.bmd'))
-    sverts = [tuple(c * (1 << sign_bmd.scale_shift) * 0.5 / 4096.0 for c in (v.x, v.y, v.z))
-              for v in sign_bmd.vertices]
-    sfaces, suvs, smats, scols, _, _ = merge_coplanar_quads(
-        sverts, sign_bmd.faces, sign_bmd.face_uvs, sign_bmd.face_materials, colors=sign_bmd.face_colors
-    )
-    ssrcs = [sign_bmd.material_textures[mat] for mat in smats]
-    sareas = [_face_area(sverts, f) for f in sfaces]
-    stexs, sluts, slut_cnt, sftexs, _ = adaptive_lut4_bakes(
-        ssrcs, suvs, smats, colors=scols, byte_budget=2560, samples=2, face_areas=sareas, max_size=32
-    )
-    sign_bytes = slut_cnt * 32 + sum(len(t.pixels) for t in stexs)
-
     h_lines = [
-        '#define CASTLE_PROPS_AVAILABLE 1',
         f'#define CASTLE_TREE_COUNT {len(trees)}u',
-        f'#define CASTLE_TREE_LEFT {fx(tree_left)}',
-        f'#define CASTLE_TREE_RIGHT {fx(tree_right)}',
-        f'#define CASTLE_TREE_BOTTOM {fx(tree_bottom)}',
-        f'#define CASTLE_TREE_TOP {fx(tree_top)}',
-        'extern const sat_model_asset_t castle_tree_model;',
-        'extern const sat_vec3_t castle_tree_positions[CASTLE_TREE_COUNT];',
-        f'#define CASTLE_SIGN_COUNT {len(signs)}u',
-        f'#define CASTLE_SIGN_VERTEX_COUNT {len(sverts)}u',
-        f'#define CASTLE_SIGN_FACE_COUNT {len(sfaces)}u',
-        f'#define CASTLE_SIGN_TEXTURE_COUNT {len(stexs)}u',
-        'extern const sat_model_asset_t castle_sign_model;',
-        'extern const sat_vec3_t castle_sign_positions[CASTLE_SIGN_COUNT];',
-        'extern const int16_t castle_sign_yaw_deg[CASTLE_SIGN_COUNT];',
+        'extern stage_props_asset_t castle_props;',
     ]
 
     t0 = tree_texs[0]
@@ -170,48 +154,27 @@ def _build_castle_props(fs: Filesystem, stage: str):
         f'.palette_slot={t0.lut_slot},.flags=SAT_MODEL_TEXTURE_LUT4,.pixel_count={t0.width * t0.height}}},',
         '};',
         'static const uint16_t tree_luts[]={', hex_array(tree_luts), '};',
-        'const sat_model_asset_t castle_tree_model={.vertices=tree_vertices,.vertex_count=4,'
+        'static const sat_model_asset_t tree_model={.vertices=tree_vertices,.vertex_count=4,'
         '.indices=tree_faces,.face_count=1,.face_texture_indices=tree_face_textures,'
         '.textures=tree_textures,.texture_count=1,.palettes_rgb555=0,.palette_count=0,'
         f'.palette_base=0,.luts_rgb555=tree_luts,.lut_count={tree_lut_cnt}}};',
-        'const sat_vec3_t castle_tree_positions[CASTLE_TREE_COUNT]={',
-        ',\n'.join(vec(t.position) for t in trees),
+        f'static const sat_vec3_t tree_positions[{max(1, len(trees))}]={{',
+        ',\n'.join(vec(t.position) for t in trees) if trees else '{0,0,0}',
         '};',
-        'static const sat_vec3_t sign_vertices[]={',
-        ',\n'.join(vec(v) for v in sverts),
+        f'static const uint8_t tree_areas[{max(1, len(trees))}]={{',
+        array([t.area for t in trees] or [255]),
         '};',
-        'static const uint16_t sign_faces[]={',
-        array([i for f in sfaces for i in f]),
-        '};',
-    ]
-    for i, t in enumerate(stexs):
-        c_lines.extend([f'static const uint8_t sign_pixels_{i}[]={{', array(t.pixels), '};'])
-    c_lines.append('static const sat_model_texture_asset_t sign_textures[]={')
-    for i, t in enumerate(stexs):
-        c_lines.append(
-            f'{{.pixels=sign_pixels_{i},.width={t.width},.height={t.height},'
-            f'.palette_slot={t.lut_slot},.flags=SAT_MODEL_TEXTURE_LUT4,.pixel_count={t.width * t.height}}},'
-        )
-    c_lines += [
-        '};',
-        'static const uint16_t sign_luts[]={', hex_array(sluts), '};',
-        'static const uint16_t sign_face_textures[]={', array(sftexs), '};',
-        f'const sat_model_asset_t castle_sign_model={{.vertices=sign_vertices,.vertex_count={len(sverts)},'
-        f'.indices=sign_faces,.face_count={len(sfaces)},.face_texture_indices=sign_face_textures,'
-        f'.textures=sign_textures,.texture_count={len(stexs)},.palettes_rgb555=0,.palette_count=0,'
-        f'.palette_base=0,.luts_rgb555=sign_luts,.lut_count={slut_cnt}}};',
-        'const sat_vec3_t castle_sign_positions[CASTLE_SIGN_COUNT]={',
-        ',\n'.join(vec(s.position) for s in signs),
-        '};',
-        'const int16_t castle_sign_yaw_deg[CASTLE_SIGN_COUNT]={',
-        array([s.yaw_deg for s in signs]),
+        'stage_props_asset_t castle_props={',
+        '.model=&tree_model,.tree_positions=tree_positions,.tree_areas=tree_areas,',
+        f'.tree_left={fx(tree_left)},.tree_right={fx(tree_right)},',
+        f'.tree_bottom={fx(tree_bottom)},.tree_top={fx(tree_top)},',
+        '.tree_count=CASTLE_TREE_COUNT',
         '};',
     ]
     return h_lines, c_lines, {
         'castle_tree_count': len(trees),
         'castle_sign_count': len(signs),
         'castle_tree_texture_bytes': tree_bytes,
-        'castle_sign_texture_bytes': sign_bytes,
     }
 
 
@@ -226,10 +189,24 @@ def _painting_box(p, fx):
     return (fx(xs[0]), fx(y - 30.0), fx(zs[0]), fx(xs[1]), fx(y + p.height + 8.0), fx(zs[1]))
 
 
+def _door_warp_box(doors, door_type, fx):
+    """Axis-aligned trigger covering the paired leaves of a stage transition door."""
+    points = [d.position for d in doors if d.door_type == door_type]
+    if not points:
+        return EMPTY_BOX
+    return (fx(min(p[0] for p in points) - 20.0),
+            fx(min(p[1] for p in points) - 40.0),
+            fx(min(p[2] for p in points) - 20.0),
+            fx(max(p[0] for p in points) + 20.0),
+            fx(max(p[1] for p in points) + 40.0),
+            fx(max(p[2] for p in points) + 20.0))
+
+
 EMPTY_BOX = (1, 1, 1, 0, 0, 0)   # min > max: never triggers (hotkey-only target)
 
 
-def _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw=None):
+def _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw=None,
+                 castle_spawn=None, stage_doors=()):
     """(entrances, warps): spawn points by id and trigger boxes to other stages.
 
     Entrance ids: 0 default, 1 return from the other castle stage, 2 intro
@@ -250,9 +227,15 @@ def _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw=Non
             entrances.append((fx(pt.position[0] + 30.0 * nx), fx(pt.position[2] + 30.0 * nz),
                               fx(pt.position[1] + 64.0), pt.yaw_deg, (pt.yaw_deg + 180) % 360))
             warps.append((_painting_box(pt, fx), f'{st.bin}.BIN', 0, 0))
+        warps.append((_door_warp_box(c1f_objs.doors if c1f_objs else (), 6, fx),
+                      'CASTLEB1.BIN', 0, 0))
         return entrances, warps
     if stage_entrance is None:  # Castle Grounds
         spawn = (fx(0.0), fx(256.0), fx(512.0), 0, 180)
+        if castle_spawn is not None:  # --spawn test override (x, z, floor Y, --spawn-yaw)
+            cx, cz, cy = castle_spawn
+            cyaw = (spawn_yaw or 0) % 360
+            spawn = (fx(cx), fx(cz), fx(cy + 16.0), cyaw, (cyaw + 180) % 360)
         ret = (fx(0.0), fx(-18.0), fx(80.0), 180, 0)
         return [spawn, ret, spawn], [((fx(-16.0), fx(44.0), fx(-74.0), fx(16.0), fx(66.0), fx(-58.0)),
                                       warp_target or 'C1F.BIN', 0, 0)]
@@ -268,13 +251,23 @@ def _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw=Non
     # The courtyard has no course painting, so it has no 1F return entrance:
     # its return warp is inert (an empty box never fires).
     if not BY_NAME[stage].painting:
-        return [spawn, spawn, spawn], [(EMPTY_BOX, 'C1F.BIN', 0, 0)]
+        warps = [(EMPTY_BOX, 'C1F.BIN', 0, 0)]
+        if stage == 'castle_b1':
+            warps.append((_door_warp_box(stage_doors, 6, fx),
+                          'C1F.BIN', 1, 0))
+        return [spawn, spawn, spawn], warps
     return [spawn, spawn, spawn], [(EMPTY_BOX, 'C1F.BIN', castle_1f_entrance(stage), 0)]
 
 
 def _build_castle_1f_props(fs: Filesystem):
-    """Extract Castle 1F course paintings, exit doors, and Toads as compact LUT4 assets."""
+    """Build Castle 1F painting and door assets; KINOPIO uses the actor pipeline."""
     objs = extract_castle_1f_objects(fs)
+    generic_static_paintings = {
+        (p.model_path, p.param, p.room) for p in objs.paintings
+        if p.model_path == 'data/picture/for_sm.bmd' and p.state == 2
+    }
+    paintings = [p for p in objs.paintings
+                 if (p.model_path, p.param, p.room) not in generic_static_paintings]
 
     # 1. Course paintings. Each unique picture gets one crisp 64x64 LUT4 flat
     # texture, plus (for the proximity-ripple state row) an 8x8 grid of 16x16
@@ -283,7 +276,7 @@ def _build_castle_1f_props(fs: Filesystem):
     unique_paths = []
     path_to_idx = {}
     sources = {}
-    for p in objs.paintings:
+    for p in paintings:
         if p.model_path not in path_to_idx:
             path_to_idx[p.model_path] = len(unique_paths)
             unique_paths.append(p.model_path)
@@ -295,7 +288,7 @@ def _build_castle_1f_props(fs: Filesystem):
                   (float(ptex.width), float(ptex.height)), (0.0, float(ptex.height)))
             sources[p.model_path] = (ptex, bake_face(ptex, uv, 64, samples=2))
 
-    ripple_paths = {p.model_path for p in objs.paintings if p.state == 0}
+    ripple_paths = {p.model_path for p in paintings if p.state == 0}
     for path in ripple_paths:
         ptex = sources[path][0]
         if ptex.width % RIPPLE_GRID or ptex.height % RIPPLE_GRID:
@@ -331,7 +324,7 @@ def _build_castle_1f_props(fs: Filesystem):
 
     # Precompute world-space quad corners (TL, TR, BR, BL) facing +normal into the room.
     painting_quads = []
-    for p in objs.paintings:
+    for p in paintings:
         rad = math.radians(p.yaw_deg)
         nx, nz = math.sin(rad), math.cos(rad)
         rx, rz = math.cos(rad), -math.sin(rad)
@@ -356,7 +349,7 @@ def _build_castle_1f_props(fs: Filesystem):
     ripple_paintings = []
     ripple_tiles = []
     ripple_waves = []
-    for i, p in enumerate(objs.paintings):
+    for i, p in enumerate(paintings):
         if p.state != 0:
             continue
         if p.model_path not in tile_face_start:
@@ -375,85 +368,22 @@ def _build_castle_1f_props(fs: Filesystem):
         ))
     ripple_bytes = sum(len(ptexs[j].pixels) for j in set(ripple_tiles))
 
-    # 2. Level-exit 3D doors (obj_door1.bmd at 0.5x actor scale).
+    # Level-exit door meshes come from the generic LEVEL_DOOR actor kind.
     exit_doors = [d for d in objs.doors if d.is_level_exit]
-    # Internal room doors: the DS door actor carries Mario through the closed
-    # wall in its doorway, so the runtime needs each hinge position and yaw.
-    pass_doors = [d for d in objs.doors if not d.is_level_exit]
-    door_bmd = convert_bmd(fs.read('data/normal_obj/door/obj_door1.bmd'))
-    dverts = [tuple(c * (1 << door_bmd.scale_shift) * 0.5 / 4096.0 for c in (v.x, v.y, v.z))
-              for v in door_bmd.vertices]
-    dfaces, duvs, dmats, dcols, _, _ = merge_coplanar_quads(
-        dverts, door_bmd.faces, door_bmd.face_uvs, door_bmd.face_materials, colors=door_bmd.face_colors
-    )
-    dsrcs = [door_bmd.material_textures[mat] for mat in dmats]
-    dareas = [_face_area(dverts, f) for f in dfaces]
-    dtexs, dluts, dlut_cnt, dftexs, _ = adaptive_lut4_bakes(
-        dsrcs, duvs, dmats, colors=dcols, byte_budget=4096, samples=2, face_areas=dareas, max_size=32
-    )
-    door_bytes = dlut_cnt * 32 + sum(len(t.pixels) for t in dtexs)
-
-    # 3. Toad NPCs (kinopio.bmd baked in rest-world pose at 0.5x actor scale).
-    toad_bmd = convert_bmd(fs.read('data/enemy/kinopio/kinopio.bmd'))
-    toad_rw = rest_world(toad_bmd)
-    tverts = []
-    for v in toad_bmd.vertices:
-        pt = tuple(c * (1 << toad_bmd.scale_shift) / 4096.0 for c in (v.x, v.y, v.z))
-        if v.joint < len(toad_bmd.bones):
-            lin, tr = toad_rw[v.joint]
-            pt = tuple(a + b for a, b in zip(mv(lin, pt), tr))
-        tverts.append(tuple(c * 0.5 for c in pt))
-    tfaces, tuvs, tmats, tcols, _, _ = merge_coplanar_quads(
-        tverts, toad_bmd.faces, toad_bmd.face_uvs, toad_bmd.face_materials, colors=toad_bmd.face_colors
-    )
-    tsrcs = [toad_bmd.material_textures[mat] for mat in tmats]
-    tareas = [_face_area(tverts, f) for f in tfaces]
-    ttexs, tluts, tlut_cnt, tftexs, _ = adaptive_lut4_bakes(
-        tsrcs, tuvs, tmats, colors=tcols, byte_budget=10240, samples=2, face_areas=tareas, max_size=24
-    )
-    toad_bytes = tlut_cnt * 32 + sum(len(t.pixels) for t in ttexs)
-
     h_lines = [
-        '#define CASTLE_INTERIOR_PROPS_AVAILABLE 1',
         f'#define CASTLE_PAINTING_COUNT {len(painting_quads)}u',
         f'#define CASTLE_PAINTING_TEXTURE_COUNT {len(ptexs)}u',
-        'extern const sat_model_asset_t castle_painting_model;',
-        'extern const sat_quad3_t castle_painting_quads[CASTLE_PAINTING_COUNT];',
-        'extern const uint8_t castle_painting_tex_indices[CASTLE_PAINTING_COUNT];',
-        'extern const uint8_t castle_painting_rooms[CASTLE_PAINTING_COUNT];',
         f'#define CASTLE_RIPPLE_COUNT {len(ripple_paintings)}u',
         f'#define CASTLE_RIPPLE_GRID {RIPPLE_GRID}u',
         '#define CASTLE_RIPPLE_CELLS (CASTLE_RIPPLE_GRID*CASTLE_RIPPLE_GRID)',
         f'#define CASTLE_RIPPLE_TILE_COUNT {len(ripple_tiles)}u',
-        'typedef struct castle_ripple_wave {',
-        '    int32_t amplitude, phase_step, wavelength, radius;',
-        '    uint16_t duration;',
-        '} castle_ripple_wave_t;',
-        f'#define CASTLE_DOOR_COUNT {len(exit_doors)}u',
-        *([f'#define CASTLE_PASS_DOOR_COUNT {len(pass_doors)}u',
-           'extern const sat_vec3_t castle_pass_door_positions[CASTLE_PASS_DOOR_COUNT];',
-           'extern const int16_t castle_pass_door_yaw_deg[CASTLE_PASS_DOOR_COUNT];'] if pass_doors else []),
-        f'#define CASTLE_DOOR_VERTEX_COUNT {len(dverts)}u',
-        f'#define CASTLE_DOOR_FACE_COUNT {len(dfaces)}u',
-        f'#define CASTLE_DOOR_TEXTURE_COUNT {len(dtexs)}u',
-        'extern const sat_model_asset_t castle_door_model;',
-        'extern const sat_vec3_t castle_door_positions[CASTLE_DOOR_COUNT];',
-        'extern const int16_t castle_door_yaw_deg[CASTLE_DOOR_COUNT];',
-        'extern const uint8_t castle_door_rooms[CASTLE_DOOR_COUNT];',
-        f'#define CASTLE_TOAD_COUNT {len(objs.toads)}u',
-        f'#define CASTLE_TOAD_VERTEX_COUNT {len(tverts)}u',
-        f'#define CASTLE_TOAD_FACE_COUNT {len(tfaces)}u',
-        f'#define CASTLE_TOAD_TEXTURE_COUNT {len(ttexs)}u',
-        'extern const sat_model_asset_t castle_toad_model;',
-        'extern const sat_vec3_t castle_toad_positions[CASTLE_TOAD_COUNT];',
-        'extern const int16_t castle_toad_yaw_deg[CASTLE_TOAD_COUNT];',
-        'extern const uint8_t castle_toad_rooms[CASTLE_TOAD_COUNT];',
+        'extern stage_paintings_asset_t castle_paintings;',
     ]
     if ripple_paintings:
         h_lines += [
             'extern const uint8_t castle_ripple_paintings[CASTLE_RIPPLE_COUNT];',
             'extern const uint16_t castle_ripple_tiles[CASTLE_RIPPLE_TILE_COUNT];',
-            'extern const castle_ripple_wave_t castle_ripple_waves[CASTLE_RIPPLE_COUNT];',
+            'extern const stage_ripple_wave_t castle_ripple_waves[CASTLE_RIPPLE_COUNT];',
         ]
 
     ripple_c = []
@@ -463,7 +393,7 @@ def _build_castle_1f_props(fs: Filesystem):
             array(ripple_paintings), '};',
             'const uint16_t castle_ripple_tiles[CASTLE_RIPPLE_TILE_COUNT]={',
             array(ripple_tiles), '};',
-            'const castle_ripple_wave_t castle_ripple_waves[CASTLE_RIPPLE_COUNT]={',
+            'const stage_ripple_wave_t castle_ripple_waves[CASTLE_RIPPLE_COUNT]={',
             ',\n'.join('{' + ','.join(str(v) for v in w) + '}' for w in ripple_waves), '};',
         ]
 
@@ -483,86 +413,45 @@ def _build_castle_1f_props(fs: Filesystem):
     c_lines += [
         '};',
         'static const uint16_t painting_luts[]={', hex_array(pluts), '};',
-        'const sat_model_asset_t castle_painting_model={.vertices=painting_dummy_verts,.vertex_count=4,'
+        'static const sat_model_asset_t painting_model={.vertices=painting_dummy_verts,.vertex_count=4,'
         '.indices=painting_dummy_faces,.face_count=1,.face_texture_indices=painting_dummy_ftex,'
         f'.textures=painting_textures,.texture_count={len(ptexs)},.palettes_rgb555=0,.palette_count=0,'
         f'.palette_base=0,.luts_rgb555=painting_luts,.lut_count={plut_cnt}}};',
-        'const sat_quad3_t castle_painting_quads[CASTLE_PAINTING_COUNT]={',
+        'static const sat_quad3_t painting_quads[CASTLE_PAINTING_COUNT]={',
     ]
     for tl, tr, br, bl, _, _ in painting_quads:
         c_lines.append(f'{{.v={{{vec(tl)},{vec(tr)},{vec(br)},{vec(bl)}}}}},')
     c_lines += [
         '};',
-        'const uint8_t castle_painting_tex_indices[CASTLE_PAINTING_COUNT]={',
+        'static const uint8_t painting_tex_indices[CASTLE_PAINTING_COUNT]={',
         array([q[4] for q in painting_quads]), '};',
-        'const uint8_t castle_painting_rooms[CASTLE_PAINTING_COUNT]={',
+        'static const uint8_t painting_rooms[CASTLE_PAINTING_COUNT]={',
         array([q[5] for q in painting_quads]), '};',
         *ripple_c,
-        'static const sat_vec3_t door_vertices[]={',
-        ',\n'.join(vec(v) for v in dverts),
-        '};',
-        'static const uint16_t door_faces[]={',
-        array([i for f in dfaces for i in f]),
-        '};',
+        f'static sat_vdp1_texture_t painting_runtime_textures[{len(ptexs)}u];',
+        f'static sat_scene3d_material_t painting_runtime_materials[{len(ptexs)}u];',
     ]
-    for i, t in enumerate(dtexs):
-        c_lines.extend([f'static const uint8_t door_pixels_{i}[]={{', array(t.pixels), '};'])
-    c_lines.append('static const sat_model_texture_asset_t door_textures[]={')
-    for i, t in enumerate(dtexs):
-        c_lines.append(
-            f'{{.pixels=door_pixels_{i},.width={t.width},.height={t.height},'
-            f'.palette_slot={t.lut_slot},.flags=SAT_MODEL_TEXTURE_LUT4,.pixel_count={t.width * t.height}}},'
-        )
+    if ripple_paintings:
+        c_lines.append(f'static stage_ripple_state_t painting_runtime_ripples[{len(ripple_paintings)}u];')
+    ripple_storage = 'painting_runtime_ripples' if ripple_paintings else '0'
     c_lines += [
-        '};',
-        'static const uint16_t door_luts[]={', hex_array(dluts), '};',
-        'static const uint16_t door_face_textures[]={', array(dftexs), '};',
-        f'const sat_model_asset_t castle_door_model={{.vertices=door_vertices,.vertex_count={len(dverts)},'
-        f'.indices=door_faces,.face_count={len(dfaces)},.face_texture_indices=door_face_textures,'
-        f'.textures=door_textures,.texture_count={len(dtexs)},.palettes_rgb555=0,.palette_count=0,'
-        f'.palette_base=0,.luts_rgb555=door_luts,.lut_count={dlut_cnt}}};',
-        'const sat_vec3_t castle_door_positions[CASTLE_DOOR_COUNT]={',
-        ',\n'.join(vec(d.position) for d in exit_doors),
-        '};',
-        'const int16_t castle_door_yaw_deg[CASTLE_DOOR_COUNT]={',
-        array([d.yaw_deg for d in exit_doors]), '};',
-        'const uint8_t castle_door_rooms[CASTLE_DOOR_COUNT]={',
-        array([d.in_area for d in exit_doors]), '};',
-        *(['const sat_vec3_t castle_pass_door_positions[CASTLE_PASS_DOOR_COUNT]={',
-           ',\n'.join(vec(d.position) for d in pass_doors), '};',
-           'const int16_t castle_pass_door_yaw_deg[CASTLE_PASS_DOOR_COUNT]={',
-           array([d.yaw_deg for d in pass_doors]), '};'] if pass_doors else []),
-        'static const sat_vec3_t toad_vertices[]={',
-        ',\n'.join(vec(v) for v in tverts),
-        '};',
-        'static const uint16_t toad_faces[]={',
-        array([i for f in tfaces for i in f]),
+        'stage_paintings_asset_t castle_paintings={',
+        '.data={',
+        '.painting_count=CASTLE_PAINTING_COUNT,.paintings=painting_quads,',
+        '.painting_rooms=painting_rooms,.painting_texture_indices=painting_tex_indices,',
+        '.use_area_mask=1u,.ripple_count=CASTLE_RIPPLE_COUNT,',
+        '.ripple_grid=CASTLE_RIPPLE_GRID,.ripple_cells=CASTLE_RIPPLE_CELLS,',
+        '},',
+        '.model=&painting_model,.textures=painting_runtime_textures,',
+        '.materials=painting_runtime_materials,.ripple_storage=' + ripple_storage + ',',
+        '.texture_count=CASTLE_PAINTING_TEXTURE_COUNT',
         '};',
     ]
-    for i, t in enumerate(ttexs):
-        c_lines.extend([f'static const uint8_t toad_pixels_{i}[]={{', array(t.pixels), '};'])
-    c_lines.append('static const sat_model_texture_asset_t toad_textures[]={')
-    for i, t in enumerate(ttexs):
-        c_lines.append(
-            f'{{.pixels=toad_pixels_{i},.width={t.width},.height={t.height},'
-            f'.palette_slot={t.lut_slot},.flags=SAT_MODEL_TEXTURE_LUT4,.pixel_count={t.width * t.height}}},'
-        )
-    c_lines += [
-        '};',
-        'static const uint16_t toad_luts[]={', hex_array(tluts), '};',
-        'static const uint16_t toad_face_textures[]={', array(tftexs), '};',
-        f'const sat_model_asset_t castle_toad_model={{.vertices=toad_vertices,.vertex_count={len(tverts)},'
-        f'.indices=toad_faces,.face_count={len(tfaces)},.face_texture_indices=toad_face_textures,'
-        f'.textures=toad_textures,.texture_count={len(ttexs)},.palettes_rgb555=0,.palette_count=0,'
-        f'.palette_base=0,.luts_rgb555=toad_luts,.lut_count={tlut_cnt}}};',
-        'const sat_vec3_t castle_toad_positions[CASTLE_TOAD_COUNT]={',
-        ',\n'.join(vec(t.position) for t in objs.toads),
-        '};',
-        'const int16_t castle_toad_yaw_deg[CASTLE_TOAD_COUNT]={',
-        array([t.yaw_deg for t in objs.toads]), '};',
-        'const uint8_t castle_toad_rooms[CASTLE_TOAD_COUNT]={',
-        array(objs.toad_rooms), '};',
-    ]
+    if ripple_paintings:
+        c_lines[-5:-5] = [
+            '.ripple_paintings=castle_ripple_paintings,.ripple_tiles=castle_ripple_tiles,',
+            '.ripple_waves=castle_ripple_waves'
+        ]
     return h_lines, c_lines, objs, {
         'castle_painting_count': len(painting_quads),
         'castle_painting_texture_bytes': painting_bytes,
@@ -570,9 +459,7 @@ def _build_castle_1f_props(fs: Filesystem):
         'castle_ripple_tile_count': len(ripple_tiles),
         'castle_ripple_texture_bytes': ripple_bytes,
         'castle_door_count': len(exit_doors),
-        'castle_door_texture_bytes': door_bytes,
         'castle_toad_count': len(objs.toads),
-        'castle_toad_texture_bytes': toad_bytes,
     }
 
 
@@ -846,6 +733,37 @@ def _xz_near_polygon(x, z, poly, tolerance):
     return near or all(v >= 0 for v in sides) or all(v <= 0 for v in sides)
 
 
+def _stage_room_doors(level):
+    """Read internal door placements from any stage's decoded level lists."""
+    doors = []
+    seen = set()
+    lists = [(None, level.level_lists), *enumerate(level.area_lists)]
+    for _area, obj_lists in lists:
+        for obj_list in obj_lists:
+            if obj_list.category != 9:
+                continue
+            for x, y, z, ry, p1, p2 in obj_list.records:
+                in_area = (p1 >> 12) & 0xF
+                out_area = (p1 >> 8) & 0xF
+                if in_area >= level.area_count or out_area >= level.area_count:
+                    continue
+                pos = (x * DS_TO_SATURN_SCALE, y * DS_TO_SATURN_SCALE,
+                       z * DS_TO_SATURN_SCALE)
+                key = (pos, ry, in_area, out_area, p2)
+                if key in seen:
+                    continue
+                seen.add(key)
+                doors.append(DoorPlacement(
+                    position=pos,
+                    yaw_deg=round(ry * 360.0 / 65536.0) % 360,
+                    in_area=in_area,
+                    out_area=out_area,
+                    door_type=p2,
+                    is_level_exit=p2 in (1, 6, 7),
+                ))
+    return doors
+
+
 def _compact_chunks(vertices, faces, uvs, materials, origins, source_sets, colors, cell_size, layers=None):
     """Partition world faces into non-empty XZ spatial grid chunks for 6-plane frustum culling.
 
@@ -902,6 +820,8 @@ def _compute_room_portals(vertices, faces, face_rooms, n_rooms, doors=()):
 def _compute_room_adjacency(room_min, room_max, doors=(), portals=()):
     """Compute per-room adjacency bitmask from actual internal doorway portals."""
     n = len(room_min)
+    if n > 32:
+        raise ValueError(f'room count {n} exceeds uint32_t visibility-mask limit')
     adj = [1 << r for r in range(n)]
     if portals:
         for _, a, b in portals:
@@ -935,16 +855,19 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
             chunk_size=0.0, warp_target='', with_intro_props=False, actors=None, spawn=None,
             water_layers=False, spawn_yaw=None, manual_water_y=None,
             manual_water_region=None):
-    if stage not in ('main_castle', 'castle_1f', 'bombhei_map', 'main_garden', 'battan_king_map',
-                     'kaizoku_irie'):
+    if stage not in SUPPORTED_STAGES:
         raise ValueError(f'unsupported stage: {stage}')
-    is_interior = (stage == 'castle_1f')
+    fs = Filesystem.from_file(rom)
+    level_data = read_level(fs, stage)
+    stage_area_count = level_data.area_count
+    is_castle_1f = stage == 'castle_1f'
+    is_interior = BY_NAME[stage].profile in ('indoor', 'arena')
     stage_entrance = stage_bin = None
-    if spawn and is_interior:   # test builds: x z y in Saturn units
+    if spawn and is_castle_1f:   # test builds: x z y in Saturn units
         stage_entrance = (spawn[0], spawn[2], spawn[1], (spawn_yaw or 0) % 360)
     sky_model = 'data/vrbox/vr02.bmd'
     if stage not in ('main_castle', 'castle_1f'):
-        lv = read_level(Filesystem.from_file(rom), stage)
+        lv = level_data
         e = lv.lists(1)[0].records[0]   # entrance 0: (id, x, y, z, rx, ry, rz, param)
         k = DS_TO_SATURN_SCALE
         stage_entrance = (e[1] * k, e[2] * k, e[3] * k, round(e[5] * 360 / 65536) % 360)
@@ -953,10 +876,11 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
         stage_bin = BY_NAME[stage].bin
         if lv.skybox_id:
             sky_model = f'data/vrbox/vr{lv.skybox_id + 1:02d}.bmd'   # sky table: id k -> vr(k+1)
-    fs = Filesystem.from_file(rom)
     bmd_path = f'data/stage/{stage}/{stage}_all.bmd'
     kcl_path = f'data/stage/{stage}/{stage}.kcl'
     m = convert_bmd(fs.read(bmd_path))
+    if len(m.bones) != stage_area_count:
+        raise ValueError(f'{stage} area count {stage_area_count} does not match model area bones {len(m.bones)}')
     refine_grids = {}
     refine_axes = {}
     if refine_manifest is not None:
@@ -1004,7 +928,7 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
         pre_rooms = face_rooms
         faces, uvs, materials, merged_cols, origins, source_sets = merge_coplanar_quads(
             vertices, faces, uvs, materials, colors=colors, origins=origins,
-            rooms=pre_rooms if is_interior else None,
+            rooms=pre_rooms if stage_area_count > 1 else None,
         )
         face_rooms = [pre_rooms[o] for o in origins]
         if colors is not None:
@@ -1067,9 +991,16 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
                 and len({round(vertices[i][1], 3) for i in f}) == 1)
 
     slippery_mask, water_mask = extract_clps_masks(
-        fs, CASTLE_1F_OVERLAY_ID if is_interior else
+        fs, CASTLE_1F_OVERLAY_ID if is_castle_1f else
         CASTLE_GROUNDS_OVERLAY_ID if stage_entrance is None else stage_overlay(fs, stage)
     )
+    clps_overlay = (CASTLE_1F_OVERLAY_ID if is_castle_1f else
+                    CASTLE_GROUNDS_OVERLAY_ID if stage_entrance is None else stage_overlay(fs, stage))
+    cam_clps = extract_clps_camera(fs, clps_overlay)
+    try:
+        cam_views = view_types(fs, stage)
+    except Exception:
+        cam_views = []
     water_y = None
     water_cut = 0
     water_plane_bounds = None
@@ -1136,7 +1067,7 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
             return 1
         return 0 if max(vertices[i][1] for i in f) <= water_y + 1e-3 else 2
 
-    split_center = (-64, 16) if is_interior else (0, 256)
+    split_center = (-64, 16) if is_castle_1f else (0, 256)
     if sdk_split:
         if sdk_path is None:
             raise ValueError('SDK splitting requires --libsaturn-source')
@@ -1201,7 +1132,7 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
     room_meta = None
     chunk_meta = None
     face_chunks = None
-    if is_interior and len(m.bones) > 1:
+    if stage_area_count > 1:
         (vertices, faces, uvs, materials, origins, source_sets,
          face_rooms, colors, room_meta) = _compact_rooms(
             vertices, faces, uvs, materials, origins, source_sets, face_rooms, colors, len(m.bones)
@@ -1296,31 +1227,12 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
     flat_faces = [i for i, face in enumerate(faces)
                   if len({fx(vertices[index][1]) for index in face}) == 1]
     planes = support_planes(vertices, faces)
-    header = ['#pragma once', '#include <saturn/model3d.h>', '#include <saturn/collide3d.h>', '#include "sm64ds_play.h"', '#include "sm64ds_stage_handoff.h"']
-    if is_interior:
-        header += [
-            '#define CASTLE_HAS_SKYBOX 0',
-            '#define CASTLE_WARP_AVAILABLE 1',
-        ]
-    elif stage_entrance is not None:
-        # Generic outdoor course: spawn at the level's entrance 0, no warp yet.
-        ex, ey, ez, eyaw = stage_entrance
-        header += [
-            '#define CASTLE_HAS_SKYBOX 1',
-            '#define CASTLE_WARP_AVAILABLE 1',
-        ]
-    else:
-        header += [
-            '#define CASTLE_HAS_SKYBOX 1',
-            '#define CASTLE_WARP_AVAILABLE 1',
-        ]
+    header = ['#pragma once', '#include <saturn/model3d.h>', '#include <saturn/collide3d.h>', '#include "player/player.h"', '#include "stage/descriptor.h"', '#include "stage/paintings.h"', '#include "stage/props.h"']
     # Below the lowest collision/model vertex there is nothing to land on: reset.
     header += [f'#define CASTLE_VERTEX_COUNT {len(vertices)}u', f'#define CASTLE_FACE_COUNT {len(faces)}u',
                '#define CASTLE_FACE_SOURCE_AVAILABLE 1',
                '#define CASTLE_FLAT_FACE_LIST_AVAILABLE 1',
                f'#define CASTLE_FLAT_FACE_COUNT {len(flat_faces)}u',
-               '#define CASTLE_SUPPORT_PLANE_LIST_AVAILABLE 1',
-               f'#define CASTLE_SUPPORT_PLANE_COUNT {len(planes)}u',
                f'#define CASTLE_TEXTURE_COUNT {len(textures)}u', 'extern const sat_model_asset_t castle_model;',
                'extern const sm64ds_collision_t castle_collision;',
                'extern const uint16_t castle_face_source[CASTLE_FACE_COUNT];',
@@ -1329,7 +1241,7 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
                'extern const sat_vec3_t castle_support_normals[];',
                'extern const uint8_t castle_double_sided[CASTLE_FACE_COUNT];',
                'extern const uint8_t castle_polygon_alpha[CASTLE_FACE_COUNT];']
-    code = ['#include "castle_scene.h"', '/* Private ROM-derived data. Never commit. */',
+    code = ['#include "stage_data.h"', '/* Private ROM-derived data. Never commit. */',
             'static const sat_vec3_t vertices[]={', ',\n'.join(vec(v) for v in vertices), '};',
             'static const uint16_t faces[]={', array([i for face in faces for i in face]), '};',
             'const uint16_t castle_face_source[]={', array(origins), '};',
@@ -1387,36 +1299,46 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
     for b in bins:
         indices.extend(b)
         offsets.append(len(indices))
-    code += ['static const uint32_t offsets[]={', array(offsets), '};',
+    code += ['static const uint16_t cam_clps[]={', array(cam_clps or [0]), '};',
+             'static const uint8_t cam_views[]={', array(cam_views or [0xFF]), '};',
+             'static const uint32_t offsets[]={', array(offsets), '};',
              'static const uint16_t collision_indices[]={', array(indices), '};',
              'const sm64ds_collision_t castle_collision={.prisms=prisms,.offsets=offsets,.indices=collision_indices,',
              f'.count={len(prisms)},.nx={nx},.nz={nz},.origin_x={fx(ox)},.origin_z={fx(oz)},'
              f'.slippery_attrs=0x{slippery_mask:08x}u,.water_attrs=0x{water_mask:08x}u,'
+             f'.cam_clps=cam_clps,.cam_clps_count={len(cam_clps)},.cam_view_types=cam_views,.cam_view_count={len(cam_views)},'
              f'.climb_enabled={int(BY_NAME[stage].climb_enabled)}}};', '']
     props_report = {}
     c1f_objs = None
     if lut4:
-        if is_interior:
+        if is_castle_1f:
             prop_h, prop_c, c1f_objs, props_report = _build_castle_1f_props(fs)
-        else:
+        elif not is_interior:
             prop_h, prop_c, props_report = _build_castle_props(fs, stage)
+        else:
+            prop_h, prop_c, props_report = [], [], {}
         header.extend(prop_h)
         code.extend(prop_c)
         code.append('')
+    if not any(line.startswith('#define CASTLE_PAINTING_COUNT ') for line in header):
+        header.append('#define CASTLE_PAINTING_COUNT 0u')
+    if not any(line.startswith('#define CASTLE_TREE_COUNT ') for line in header):
+        header.append('#define CASTLE_TREE_COUNT 0u')
+    floor_decals = []
     if room_meta is not None:
         room_first, room_count_arr, room_vfirst, room_vcount, room_min, room_max = room_meta
+        room_doors = c1f_objs.doors if c1f_objs else _stage_room_doors(level_data)
         room_portals = _compute_room_portals(
-            vertices, faces, face_rooms, len(room_first), c1f_objs.doors if c1f_objs else ()
+            vertices, faces, face_rooms, len(room_first), room_doors
         )
         room_adj = _compute_room_adjacency(
-            room_min, room_max, c1f_objs.doors if c1f_objs else (), portals=room_portals
+            room_min, room_max, room_doors, portals=room_portals
         )
         support_rooms = [face_rooms[f] for f, _ in planes] or [0]
         # Floor decal faces in room 0 (e.g. the iconic Sun Carpet floating 1 unit
         # above the sunken checkered pit floor) need a slight painter-depth bias so
         # underlying larger floor strips never sort over them.
-        floor_decals = []
-        for fi, (face, mat) in enumerate(zip(faces, materials)):
+        for fi, (face, mat) in (enumerate(zip(faces, materials)) if is_castle_1f else ()):
             if face_rooms[fi] != 0:
                 continue
             tex = m.material_textures[mat]
@@ -1426,80 +1348,64 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
             if max(ys) - min(ys) <= 0.05 and max(ys) < -0.5:
                 floor_decals.append(fi)
         header += [
-            '#define CASTLE_ROOM_CULLING 1',
-            f'#define CASTLE_ROOM_COUNT {len(room_first)}u',
-            f'#define CASTLE_FLOOR_DECAL_COUNT {len(floor_decals)}u',
-            f'#define CASTLE_PORTAL_COUNT {len(room_portals)}u',
-            'extern const uint16_t castle_room_first[CASTLE_ROOM_COUNT];',
-            'extern const uint16_t castle_room_count[CASTLE_ROOM_COUNT];',
-            'extern const uint16_t castle_room_vfirst[CASTLE_ROOM_COUNT];',
-            'extern const uint16_t castle_room_vcount[CASTLE_ROOM_COUNT];',
-            'extern const sat_vec3_t castle_room_min[CASTLE_ROOM_COUNT];',
-            'extern const sat_vec3_t castle_room_max[CASTLE_ROOM_COUNT];',
-            'extern const sat_aabb3_t castle_room_bounds[CASTLE_ROOM_COUNT];',
-            'extern const uint8_t castle_room_adj[CASTLE_ROOM_COUNT];',
-            'extern const uint8_t castle_support_rooms[];',
-            'extern const uint16_t castle_floor_decals[];',
-            'extern const sat_vec3_t castle_portal_pos[];',
-            'extern const uint8_t castle_portal_room_a[];',
-            'extern const uint8_t castle_portal_room_b[];',
+            f'#define STAGE_ROOM_CAP {max(1, len(room_first))}u',
         ]
         code += [
-            'const uint16_t castle_room_first[CASTLE_ROOM_COUNT]={', array(room_first), '};',
-            'const uint16_t castle_room_count[CASTLE_ROOM_COUNT]={', array(room_count_arr), '};',
-            'const uint16_t castle_room_vfirst[CASTLE_ROOM_COUNT]={', array(room_vfirst), '};',
-            'const uint16_t castle_room_vcount[CASTLE_ROOM_COUNT]={', array(room_vcount), '};',
-            'const sat_vec3_t castle_room_min[CASTLE_ROOM_COUNT]={',
+            'static const uint16_t castle_room_first[STAGE_ROOM_CAP]={', array(room_first), '};',
+            'static const uint16_t castle_room_count[STAGE_ROOM_CAP]={', array(room_count_arr), '};',
+            'static const uint16_t castle_room_vfirst[STAGE_ROOM_CAP]={', array(room_vfirst), '};',
+            'static const uint16_t castle_room_vcount[STAGE_ROOM_CAP]={', array(room_vcount), '};',
+            'static const sat_vec3_t castle_room_min[STAGE_ROOM_CAP]={',
             ',\n'.join(vec(v) for v in room_min), '};',
-            'const sat_vec3_t castle_room_max[CASTLE_ROOM_COUNT]={',
+            'static const sat_vec3_t castle_room_max[STAGE_ROOM_CAP]={',
             ',\n'.join(vec(v) for v in room_max), '};',
-            'const sat_aabb3_t castle_room_bounds[CASTLE_ROOM_COUNT]={',
+            'static const sat_aabb3_t castle_room_bounds[STAGE_ROOM_CAP]={',
             ',\n'.join(aabb_literal(lo, hi) for lo, hi in zip(room_min, room_max)), '};',
-            'const uint8_t castle_room_adj[CASTLE_ROOM_COUNT]={', array(room_adj), '};',
-            'const uint8_t castle_support_rooms[]={', array(support_rooms), '};',
-            'const uint16_t castle_floor_decals[]={', array(floor_decals or [0]), '};',
-            'const sat_vec3_t castle_portal_pos[]={',
+            'static const uint32_t castle_room_adj[STAGE_ROOM_CAP]={', array(room_adj), '};',
+            'static const uint8_t castle_support_rooms[]={', array(support_rooms), '};',
+            'static const uint16_t castle_floor_decals[]={', array(floor_decals or [0]), '};',
+            'static const sat_vec3_t castle_portal_pos[]={',
             ',\n'.join(vec(pos) for pos, _, _ in room_portals) if room_portals else '{0,0,0}', '};',
-            'const uint8_t castle_portal_room_a[]={',
+            'static const uint8_t castle_portal_room_a[]={',
             array([ra for _, ra, _ in room_portals] or [0]), '};',
-            'const uint8_t castle_portal_room_b[]={',
+            'static const uint8_t castle_portal_room_b[]={',
             array([rb for _, _, rb in room_portals] or [0]), '};',
+            'static const stage_rooms_data_t castle_rooms={',
+            f'.count={len(room_first)}u,.face_first=castle_room_first,.face_count=castle_room_count,',
+            '.vertex_first=castle_room_vfirst,.vertex_count=castle_room_vcount,',
+            '.bounds=castle_room_bounds,.support_segments=castle_support_rooms,',
+            '.minimum=castle_room_min,.maximum=castle_room_max,',
+            f'.adjacent=castle_room_adj,.portal_count={len(room_portals)}u,',
+            '.portal_position=castle_portal_pos,.portal_room_a=castle_portal_room_a,',
+            '.portal_room_b=castle_portal_room_b',
+            '};',
             '',
         ]
         props_report['castle_room_counts'] = room_count_arr
         props_report['castle_room_vcounts'] = room_vcount
         props_report['castle_room_adj'] = room_adj
         props_report['castle_portal_count'] = len(room_portals)
-    elif chunk_meta is not None:
+    if chunk_meta is not None and room_meta is None:
         chunk_first, chunk_count_arr, chunk_vfirst, chunk_vcount, chunk_min, chunk_max = chunk_meta
         support_chunks = [face_chunks[f] for f, _ in planes] or [0]
+        water_layers_asset = 'castle_chunk_layer' if water_y is not None else '0'
         header += [
-            '#define CASTLE_CHUNK_CULLING 1',
-            f'#define CASTLE_CHUNK_COUNT {len(chunk_first)}u',
-            'extern const uint16_t castle_chunk_first[CASTLE_CHUNK_COUNT];',
-            'extern const uint16_t castle_chunk_count[CASTLE_CHUNK_COUNT];',
-            'extern const uint16_t castle_chunk_vfirst[CASTLE_CHUNK_COUNT];',
-            'extern const uint16_t castle_chunk_vcount[CASTLE_CHUNK_COUNT];',
-            'extern const sat_aabb3_t castle_chunk_bounds[CASTLE_CHUNK_COUNT];',
-            'extern const uint8_t castle_support_chunks[];',
+            f'#define STAGE_CHUNK_CAP {max(1, len(chunk_first))}u',
         ]
         code += [
-            'const uint16_t castle_chunk_first[CASTLE_CHUNK_COUNT]={', array(chunk_first), '};',
-            'const uint16_t castle_chunk_count[CASTLE_CHUNK_COUNT]={', array(chunk_count_arr), '};',
-            'const uint16_t castle_chunk_vfirst[CASTLE_CHUNK_COUNT]={', array(chunk_vfirst), '};',
-            'const uint16_t castle_chunk_vcount[CASTLE_CHUNK_COUNT]={', array(chunk_vcount), '};',
-            'const sat_aabb3_t castle_chunk_bounds[CASTLE_CHUNK_COUNT]={',
+            'static const uint16_t castle_chunk_first[STAGE_CHUNK_CAP]={', array(chunk_first), '};',
+            'static const uint16_t castle_chunk_count[STAGE_CHUNK_CAP]={', array(chunk_count_arr), '};',
+            'static const uint16_t castle_chunk_vfirst[STAGE_CHUNK_CAP]={', array(chunk_vfirst), '};',
+            'static const uint16_t castle_chunk_vcount[STAGE_CHUNK_CAP]={', array(chunk_vcount), '};',
+            'static const sat_aabb3_t castle_chunk_bounds[STAGE_CHUNK_CAP]={',
             ',\n'.join(aabb_literal(lo, hi) for lo, hi in zip(chunk_min, chunk_max)), '};',
-            'const uint8_t castle_support_chunks[]={', array(support_chunks), '};',
+            'static const uint8_t castle_support_chunks[]={', array(support_chunks), '};',
             '',
         ]
         if water_y is not None:
-            header += ['#define CASTLE_WATER_LAYERS 1', f'#define CASTLE_WATER_Y {fx(water_y)}',
-                       'extern const uint8_t castle_chunk_layer[CASTLE_CHUNK_COUNT];']
+            header += ['#define CASTLE_WATER_LAYERS 1']
             if water_plane_bounds:
                 header += ['#define CASTLE_WATER_PLANE 1']
-                for axis, bound in zip(('X0', 'X1', 'Z0', 'Z1'), water_plane_bounds):
-                    header += [f'#define CASTLE_WATER_REGION_{axis} {fx(bound)}']
                 # The original MC_WATER texture and its BTA scroll, emitted only
                 # when this stage actually places the MC_WATER actor.
                 if any(placements.get('MC_WATER') for placements in
@@ -1509,25 +1415,90 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
                     code += wcode
                     props_report['castle_water_texture'] = winfo
             code += ['/* 0 below the water surface, 1 the water, 2 above it. */',
-                     'const uint8_t castle_chunk_layer[CASTLE_CHUNK_COUNT]={',
+                     'static const uint8_t castle_chunk_layer[STAGE_CHUNK_CAP]={',
                      array([water_layer(faces[f], materials[f]) for f in chunk_first]), '};', '']
             props_report['castle_chunk_layers'] = Counter(water_layer(faces[f], materials[f]) for f in chunk_first)
+        code += [
+            'static const stage_chunks_data_t castle_chunks={',
+            f'.count={len(chunk_first)}u,.face_first=castle_chunk_first,',
+            '.face_count=castle_chunk_count,.vertex_first=castle_chunk_vfirst,',
+            '.vertex_count=castle_chunk_vcount,.bounds=castle_chunk_bounds,',
+            f'.support_segments=castle_support_chunks,.water_layers={water_layers_asset}',
+            '};',
+            '',
+        ]
         props_report['castle_chunk_count'] = len(chunk_first)
         props_report['castle_chunk_max_faces'] = max(chunk_count_arr) if chunk_count_arr else 0
         props_report['castle_chunk_size'] = chunk_size
+    if chunk_meta is None or room_meta is not None:
+        header += [
+            '#define STAGE_CHUNK_CAP 1u',
+        ]
+        code += [
+            'static const uint16_t castle_chunk_first[STAGE_CHUNK_CAP]={0};',
+            'static const uint16_t castle_chunk_count[STAGE_CHUNK_CAP]={0};',
+            'static const uint16_t castle_chunk_vfirst[STAGE_CHUNK_CAP]={0};',
+            'static const uint16_t castle_chunk_vcount[STAGE_CHUNK_CAP]={0};',
+            'static const sat_aabb3_t castle_chunk_bounds[STAGE_CHUNK_CAP]={{0}};',
+            'static const uint8_t castle_support_chunks[]={0};',
+            '',
+        ]
+    if room_meta is None:
+        header.append('#define STAGE_ROOM_CAP 1u')
+    floor_decals_asset = 'castle_floor_decals' if room_meta is not None else '0'
+    code += [
+        'static const stage_support_data_t castle_support={',
+        f'.plane_count={len(planes)}u,.plane_faces=castle_support_faces,',
+        '.plane_normals=castle_support_normals,',
+        f'.floor_decal_count={len(floor_decals)}u,.floor_decals={floor_decals_asset}',
+        '};',
+        '',
+    ]
+    water_asset = '0'
+    if water_y is not None:
+        bounds = water_plane_bounds or (0, 0, 0, 0)
+        code += [
+            'static const stage_water_data_t castle_water={',
+            f'.surface_y={fx(water_y)},.min_x={fx(bounds[0])},.max_x={fx(bounds[1])},',
+            f'.min_z={fx(bounds[2])},.max_z={fx(bounds[3])},',
+            f'.plane_available={int(water_plane_bounds is not None)}u',
+            '};',
+            '',
+        ]
+        water_asset = '&castle_water'
     props_report['clps_slippery_mask'] = f'0x{slippery_mask:08x}'
-    if with_intro_props and not is_interior:
-        header += ['#define CASTLE_INTRO_PROPS_AVAILABLE 1']
     actor_report = []
-    kinds = BY_NAME[stage].actors if actors is None else tuple(actors)
-    if stage_entrance is not None and kinds:
-        placed = actor_placements(fs, stage, {k: (ACTORS[k].source or k, ACTORS[k].only_star) for k in kinds})
-        header += ['#include "sm64ds_actors.h"', '#define CASTLE_ACTOR_KINDS_AVAILABLE 1',
-                   f'#define CASTLE_ACTOR_KIND_COUNT {len(kinds)}u']
+    actor_list = '0'
+    actor_count = 0
+    kinds = list(BY_NAME[stage].actors if actors is None else tuple(actors))
+    for actor in ('TATEFUDA', 'KINOPIO', 'LEVEL_DOOR', 'DOKAN',
+                  'PAINTING_SM_STATIC'):
+        if actor not in kinds:
+            spec = ACTORS[actor]
+            placements = actor_placements(fs, stage,
+                {actor: (spec.source or actor, spec.only_star)},
+                with_param=True, with_area=True)[actor]
+            if _filter_actor_params(actor, placements):
+                kinds.append(actor)
+    if kinds:
+        actor_list = 'castle_actor_kinds'
+        actor_count = len(kinds)
+        placed = actor_placements(fs, stage, {k: (ACTORS[k].source or k, ACTORS[k].only_star) for k in kinds},
+                                  with_param=True, with_area=True)
+        header.append('#include "actors/actor.h"')
         for kind in kinds:
             spec = ACTORS[kind]
+            placements = _filter_actor_params(kind, placed[kind])
+            yaw_offset = spec.forward_offset
+            actor_positions = []
+            for x, y, z, yaw, param, area in placements:
+                angle = math.radians(yaw)
+                actor_positions.append((x + math.sin(angle) * yaw_offset,
+                                        y + spec.lift,
+                                        z + math.cos(angle) * yaw_offset,
+                                        yaw, param, area))
             src, rep = bake_actor(fs, kind.lower(), spec.bmd,
-                                  [(x, y + spec.lift, z, yaw) for x, y, z, yaw in placed[kind]], scale=spec.scale,
+                                  actor_positions, scale=spec.scale,
                                   byte_budget=spec.byte_budget, max_size=spec.max_size,
                                   max_depth=spec.max_depth, one_sided=spec.one_sided, behavior=spec.behavior,
                                   speed=spec.speed, range_=spec.range_, radius=spec.radius,
@@ -1540,25 +1511,52 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
         # Scene face slots reserved for actors (~150 B each in Low WRAM); the draw drops
         # placements that no longer fit, nearest-first by list order.
         header.append(f'#define CASTLE_ACTOR_FACE_CAP {min(640, sum(r["faces"] * r["count"] for r in actor_report))}u')
-        header.append('extern sm64ds_actor_kind_t *const castle_actor_kinds[CASTLE_ACTOR_KIND_COUNT];')
+        header.append('extern sm64ds_actor_kind_t *const castle_actor_kinds[];')
         code += ['sm64ds_actor_kind_t *const castle_actor_kinds[]={'] + [
             f'  &actor_kind_{k.lower()},' for k in kinds] + ['};', '']
         props_report['actor_kinds'] = actor_report
-    entrances, warps = _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw)
-    desc = {'castle_1f': ('C1F', 1, (3, 4, 7), 52, 32)}.get(stage) or (
+    else:
+        header.append('#define CASTLE_ACTOR_FACE_CAP 0u')
+    entrances, warps = _stage_warps(stage, stage_entrance, warp_target, c1f_objs, fx, spawn_yaw,
+                                    spawn if stage == 'main_castle' else None,
+                                    _stage_room_doors(level_data))
+    desc = {'castle_1f': ('C1F', 1, (3, 4, 7), 52, 32),
+            'castle_b1': ('CASTLEB1', 1, (3, 4, 7), 52, 32)}.get(stage) or (
         ('EXT', 0, (12, 20, 30), 65, 35) if stage_entrance is None else (stage_bin, 2, (12, 20, 30), 65, 35))
     kill_y = fx(min(v[1] for v in vertices) - 64.0)   # nothing below the lowest vertex to land on
-    header += ['extern const sm64ds_entrance_t castle_entrances[];', 'extern const sm64ds_warp_t castle_warps[];',
-               'extern const sm64ds_stage_desc_t castle_stage;']
-    code += ['const sm64ds_entrance_t castle_entrances[]={'] + [
+    pass_doors = c1f_objs.doors if c1f_objs else _stage_room_doors(level_data)
+    pass_doors = [door for door in pass_doors if not door.is_level_exit and
+                  (c1f_objs is not None or
+                   (level_data.area_count > 1 and door.in_area != door.out_area))]
+    if pass_doors:
+        code += ['const sat_vec3_t castle_pass_door_positions[]={',
+                 ',\n'.join(vec(door.position) for door in pass_doors), '};',
+                 'const int16_t castle_pass_door_yaw_degrees[]={',
+                 array([door.yaw_deg for door in pass_doors]), '};', '']
+    pass_door_positions = 'castle_pass_door_positions' if pass_doors else '0'
+    pass_door_yaws = 'castle_pass_door_yaw_degrees' if pass_doors else '0'
+    paintings_asset = '&castle_paintings' if props_report.get('castle_painting_count', 0) else '0'
+    course_return = '&stage_warps[0]' if stage in BY_NAME and BY_NAME[stage].painting else '0'
+    props_asset = '&castle_props' if 'castle_tree_count' in props_report else '0'
+    intro_props_available = int(with_intro_props and not is_interior)
+    rooms_asset = '&castle_rooms' if room_meta is not None else '0'
+    chunks_asset = '&castle_chunks' if chunk_meta is not None and room_meta is None else '0'
+    header += ['extern const stage_entrance_t stage_entrances[];', 'extern const stage_warp_t stage_warps[];',
+               'extern const stage_desc_t stage_desc;']
+    code += ['const stage_entrance_t stage_entrances[]={'] + [
         f'  {{{x},{z},{fc},{yaw},{facing}}},' for x, z, fc, yaw, facing in entrances] + ['};',
-        'const sm64ds_warp_t castle_warps[]={'] + [
+        'const stage_warp_t stage_warps[]={'] + [
         f'  {{{{{b[0]},{b[1]},{b[2]}}},{{{b[3]},{b[4]},{b[5]}}},"{target}",{ent}u,{air}u}},'
         for b, target, ent, air in warps] + ['};',
-        f'const sm64ds_stage_desc_t castle_stage={{"{desc[0]}",{desc[1]}u,{{{desc[2][0]},{desc[2][1]},{desc[2][2]}}},'
-        f'{desc[3]},{desc[4]},{BY_NAME[stage].far_cull if stage in BY_NAME else 0},{kill_y},{len(entrances)}u,{len(warps)}u,castle_entrances,castle_warps}};', '']
-    (out / 'castle_scene.h').write_text('\n'.join(header) + '\n')
-    (out / 'castle_scene.c').write_text('\n'.join(code))
+        f'const stage_desc_t stage_desc={{"{desc[0]}",{desc[1]}u,{{{desc[2][0]},{desc[2][1]},{desc[2][2]}}},'
+        f'{desc[3]},{desc[4]},{BY_NAME[stage].far_cull if stage in BY_NAME else 0},{kill_y},'
+        f'{stage_area_count}u,{len(entrances)}u,{len(warps)}u,{len(pass_doors)}u,'
+        f'stage_entrances,stage_warps,{course_return},{pass_door_positions},{pass_door_yaws},'
+        f'{paintings_asset},{props_asset},{intro_props_available}u,{actor_list},{actor_count}u,'
+        f'{rooms_asset},{chunks_asset},&castle_support,{water_asset},'
+        f'{int(not is_interior)}u' + '};', '']
+    (out / 'stage_data.h').write_text('\n'.join(header) + '\n')
+    (out / 'stage_data.c').write_text('\n'.join(code))
 
     # A level with a water surface also needs Mario's swim stroke and float.
     mario_clips = []
@@ -1570,16 +1568,17 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
     if lut4:
         convert(['--rom', str(rom), '--out', str(out), '--tile-size', '24', '--lut4', '--adaptive-size',
                  *mario_clips])
-        if not is_interior:
+        if stage == 'main_castle':
             convert(['--rom', str(rom), '--out', str(out), '--kind', 'skybox', '--model', sky_model,
                      '--name', 'skybox_preview', '--tile-size', '16', '--lut4', '--subdivide-sky'])
     else:
         convert(['--rom', str(rom), '--out', str(out), '--tile-size', '24', *mario_clips])
-        if not is_interior:
+        if stage == 'main_castle':
             convert(['--rom', str(rom), '--out', str(out), '--kind', 'skybox', '--model', sky_model,
                      '--name', 'skybox_preview'])
     if not is_interior:
-        # VDP2 sky for the default build; skybox_preview stays for diagnostics.
+        # The stage runtime uses this VDP2 panorama. Only main_castle also
+        # exports a VDP1 preview for the standalone viewer target.
         sh, sc, sky_report = emit_sky_panorama(convert_bmd(fs.read(sky_model)), 'sky_panorama')
         (out / 'sky_panorama.h').write_text(sh)
         (out / 'sky_panorama.c').write_text(sc)
@@ -1721,8 +1720,7 @@ if __name__ == '__main__':
     p.add_argument('--stitch-cross-source', type=int, nargs=2, action='append', default=[], metavar=('FACE_A', 'FACE_B'), help='Experimentally stitch shared edges between two source faces')
     p.add_argument('--texture-budget', type=int, default=96 * 1024, help='Adaptive castle pixel budget in bytes')
     p.add_argument('--texture-samples', type=int, choices=(1, 2, 4), default=1, help='Samples per axis for filtered castle bakes')
-    p.add_argument('--stage', choices=('main_castle', 'castle_1f', 'bombhei_map', 'main_garden',
-                                       'battan_king_map', 'kaizoku_irie'),
+    p.add_argument('--stage', choices=SUPPORTED_STAGES,
                    default='main_castle', help='Castle stage to export')
     p.add_argument('--chunk-size', type=float, default=0, help='Partition exterior world into XZ spatial chunks of this size for frustum culling')
     p.add_argument('--spawn', nargs=3, type=float, default=None, metavar=('X', 'Z', 'Y'),

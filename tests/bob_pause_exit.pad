@@ -1,0 +1,6 @@
+# Inject BoB directly, then use Pause > Exit Course to return to Castle 1F.
+0 NONE
+1400 START
+1430 UP
+1460 A
+1490 NONE

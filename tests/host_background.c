@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <limits.h>
-#include "sm64ds_background.h"
+#include "render/background.h"
 
 static int uploads=0,submissions=0;
 static sat_mat4_t submit_world;

@@ -71,7 +71,7 @@ def emit_model(model:Model,animations:list[tuple[str,Animation]],name:str,
     if len(model.faces)>65535:raise FormatError('face count exceeds LibSaturn limit')
     header=['#pragma once','#include <saturn/model3d.h>',
             '#include <saturn/skeleton3d.h>','#include <saturn/skin3d.h>',
-            '#include "sm64ds_pose.h"',
+            '#include "render/pose.h"',
             f'#define {name.upper()}_VERTEX_COUNT {len(model.vertices)}u',
             f'#define {name.upper()}_FACE_COUNT {len(model.faces)}u',
             f'#define {name.upper()}_JOINT_COUNT {len(model.bones)}u',
@@ -226,5 +226,5 @@ def emit_model(model:Model,animations:list[tuple[str,Animation]],name:str,
             'estimated_clip_bytes':sum(a.frames*a.joints*20 for _,a in animations),
             'notes':['ROM-derived C/H files must remain private','renderer has not been boot-tested on an SH-2',
                      'BMD material colors, polygon alpha and lighting not proven visually equivalent',
-                     'scale clips use runtime/sm64ds_pose.c to compute scaled joint-world matrices']}
+                     'scale clips use runtime/render/pose.c to compute scaled joint-world matrices']}
     return '\n'.join(header)+'\n','\n'.join(lines)+'\n',report

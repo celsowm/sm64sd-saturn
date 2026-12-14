@@ -75,12 +75,67 @@ class PlayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)
             (path/'saturn').mkdir()
-            (path/'saturn/math3d.h').write_text('#include <stdint.h>\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
+            (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
             target=path/'play'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-fsanitize=undefined',
-                '-I',str(path),'-I',str(ROOT/'runtime'),str(ROOT/'runtime/sm64ds_play.c'),
+                '-I',str(path),'-I',str(ROOT/'runtime'),str(ROOT/'runtime/player/play.c'),
+                str(ROOT/'runtime/world/collision.c'),
+                str(ROOT/'runtime/player/swim.c'),
+                str(ROOT/'runtime/player/climb.c'),
                 str(ROOT/'tests/host_play.c'),'-o',str(target)],check=True,capture_output=True,text=True)
             subprocess.run([str(target)],check=True,capture_output=True,text=True)
+
+    @unittest.skipUnless(shutil.which('cc'),'C compiler missing')
+    def test_native_bombhei_state_machine(self):
+        """The daBmb_c port: notice, fuse, blast, dormancy, grab and throw."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            (path/'saturn').mkdir()
+            (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef int32_t sat_fx16_t;\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
+            (path/'saturn/core.h').write_text('#pragma once\n#include <stdint.h>\n#define SAT_FX16_ONE 65536\ntypedef int sat_result_t;\n#define SAT_OK 0\nuint32_t sat_isqrt32(uint32_t);\n')
+            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\n')
+            (path/'saturn/model3d.h').write_text(
+                '#pragma once\n#include <stdint.h>\n#include "saturn/math3d.h"\n'
+                'typedef struct {sat_vec3_t position,rotation_deg,scale;} sat_model_transform3d_t;\n'
+                'static inline int32_t sat_fx16_mul(int32_t a,int32_t b){return (int32_t)(((int64_t)a*b)>>16);}\n'
+                'int32_t sat_sin_deg(int32_t);int32_t sat_cos_deg(int32_t);\n')
+            (path/'render/background.h').write_text(
+                '#pragma once\n#include <stdint.h>\n#include "saturn/math3d.h"\n#include "saturn/core.h"\n'
+                'typedef struct {int d;} sat_model_asset_t,sat_vdp1_texture_t,sat_scene3d_material_t,'
+                'sat_projected_vertex_t,sat_scene3d_material_program_t,sm64ds_background_t,'
+                'sat_scene3d_material_programs_t,sat_scene3d_instance_binding_t,sat_scene_t;\n')
+            (path/'player').mkdir()
+            (path/'actors').mkdir()
+            shutil.copy(ROOT/'runtime/actors/actor.h',path/'actors/actor.h')
+            shutil.copy(ROOT/'runtime/player/player.h',path/'player/player.h')
+            shutil.copy(ROOT/'runtime/actors/behaviors/bombhei.c',path/'bombhei.c')
+            shutil.copy(ROOT/'tests/host_bombhei.c',path/'host_bombhei.c')
+            (path/'host_math.c').write_text(
+                '#include <math.h>\n#include <stdint.h>\n'
+                'uint32_t sat_isqrt32(uint32_t v){return (uint32_t)sqrt((double)v);}\n'
+                'uint16_t sat_atan2_16(int32_t y,int32_t x){double a=atan2((double)y,(double)x);'
+                'long v=lround(a/(2*M_PI)*65536.0);return (uint16_t)v;}\n'
+                'int32_t sat_sin_deg(int32_t d){return (int32_t)lround(sin(d/65536.0*M_PI/180.0)*65536.0);}\n'
+                'int32_t sat_cos_deg(int32_t d){return (int32_t)lround(cos(d/65536.0*M_PI/180.0)*65536.0);}\n'
+                'int sat_model_transform3d_identity_stub;\n')
+            (path/'host_stubs.c').write_text(
+                '#include "actors/actor.h"\n#include <saturn/model3d.h>\n'
+                'void sat_model_transform3d_identity(sat_model_transform3d_t*t){t->position=(sat_vec3_t){0,0,0};'
+                't->rotation_deg=t->position;t->scale=(sat_vec3_t){65536,65536,65536};}\n'
+                'sat_result_t sat_model_transform3d_matrix(const sat_model_transform3d_t*t,sat_mat4_t*m){(void)t;(void)m;return 0;}\n'
+                'sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t*k,uint32_t i,int32_t s){(void)k;(void)i;(void)s;return 0;}\n'
+                'void sm64ds_actor_push_away(sm64ds_actor_hit_t*h,int32_t dx,int32_t dz,int32_t d){(void)dx;(void)dz;(void)d;++h->count;if(!h->damage)h->damage=1;}\n'
+                'int sm64ds_actor_out_of_range(const sat_vec3_t*p,const sat_vec3_t*f,int32_t r){int32_t dx=p->x-f->x,dz=p->z-f->z;return dx>r||dx<-r||dz>r||dz<-r;}\n')
+            target=path/'bombhei'
+            subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(path),'-I',str(path/'saturn'),
+                str(path/'bombhei.c'),str(ROOT/'runtime/player/play.c'),
+                str(ROOT/'runtime/world/collision.c'),str(ROOT/'runtime/player/swim.c'),
+                str(ROOT/'runtime/player/climb.c'),
+                str(path/'host_bombhei.c'),
+                str(path/'host_math.c'),str(path/'host_stubs.c'),'-lm','-o',str(target)],
+                check=True,capture_output=True,text=True)
+            out=subprocess.run([str(target)],check=True,capture_output=True,text=True)
+            self.assertIn('bombhei ok',out.stdout)
 
     @unittest.skipUnless(os.getenv('SM64DS_ROM'),'local ROM absent')
     def test_castle_kcl_render_scale_alignment(self):

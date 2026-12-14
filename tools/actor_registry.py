@@ -14,7 +14,7 @@ class ActorSpec:
     max_size: int = 24
     max_depth: int = 280
     one_sided: bool = True
-    behavior: int = 0          # 0 static, 1 chaser (see runtime/sm64ds_actors.h)
+    behavior: int = 0          # 0 static, 1 chaser (see runtime/actors/actor.h)
     speed: float = 0.0         # Saturn units per 60 Hz step
     range_: float = 0.0
     radius: float = 0.0
@@ -26,19 +26,37 @@ class ActorSpec:
     unlock_by: str = ''       # star: kind that must be defeated first
     star_bit: int = 0         # star: save bit this kind sets (1..8), 0 = none
     source: str = ''          # DS actor the placements come from (default: the key)
-    only_star: int = 0        # >0: only the object list for exactly this star
+    only_star: int | None = 0  # None: every list; >0: exactly this star
     lift: float = 0.0         # raise placements by this many units
+    forward_offset: float = 0.0  # offset along object yaw's forward axis
+    param_filter: tuple[int, int] | None = None  # (mask, expected value)
     coin_value: int = 0       # coin: coins granted per pickup
 
 
 ACTORS = {
-    'BOMBHEI': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.0, behavior=1, speed=0.5, range_=50.0, radius=5.0, fuse_steps=90, blast=14.0),
+    # Behavior 7 is the daBmb_c port in runtime/actors/actor.c: its speeds,
+    # ranges, fuse and blast are the decomp's own, not these fields.
+    'BOMBHEI': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.0, behavior=7, radius=5.0),
     'RED_BOMBHEI': ActorSpec('data/enemy/bombhei/red_bombhei.bmd', scale=1.0, behavior=1, speed=0.9, range_=70.0, radius=5.0, fuse_steps=60, blast=14.0),
     'KURIBO': ActorSpec('data/enemy/kuribo/kuribo_model.bmd', behavior=1, speed=0.35, range_=45.0, radius=5.0),
     'BOMBKING': ActorSpec('data/enemy/bombking/bomb_king.bmd', byte_budget=10240, behavior=2, speed=0.3,
                         range_=120.0, radius=10.0, hp=3, top=20.0, stun_steps=180),
     'NOKONOKO': ActorSpec('data/enemy/nokonoko/nokonoko.bmd'),
     'HATENA_BLOCK': ActorSpec('data/normal_obj/obj_hatena_box/hatena_box.bmd', one_sided=False),
+    'TATEFUDA': ActorSpec('data/normal_obj/obj_tatefuda/obj_tatefuda.bmd',
+                          byte_budget=3072, max_size=32, max_depth=360),
+    'KINOPIO': ActorSpec('data/enemy/kinopio/kinopio.bmd',
+                         byte_budget=10240, max_size=24, max_depth=280, only_star=None),
+    'LEVEL_DOOR': ActorSpec('data/normal_obj/door/obj_door1.bmd',
+                            byte_budget=4096, max_size=32, max_depth=360, only_star=None),
+    'DOKAN': ActorSpec('data/normal_obj/obj_dokan/obj_dokan.bmd',
+                       scale=1.0, byte_budget=4096, max_size=32, max_depth=360,
+                       one_sided=False, only_star=None),
+    'PAINTING_SM_STATIC': ActorSpec('data/picture/for_sm.bmd',
+                                    scale=3.072, byte_budget=4096, max_size=64,
+                                    max_depth=360, one_sided=False, source='PICTURE_GATE',
+                                    only_star=None, lift=19.2, forward_offset=0.6,
+                                    param_filter=(0x6F00, 0x4300)),
     'COIN': ActorSpec('ARCHIVE/arc0.narc:5', behavior=4, radius=8.0, coin_value=1, byte_budget=3072),
     'RED_COIN': ActorSpec('ARCHIVE/arc0.narc:7', behavior=4, radius=8.0, coin_value=1, byte_budget=3072),
     # BoB's secret coins (the five floating coins on the lower course) use a
