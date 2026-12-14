@@ -49,6 +49,25 @@ static void hud_draw_flash(uint16_t color) {
     };
     SAT_PANIC_IF_ERROR(sat_vdp1_draw_polygon(&cmd));
 }
+static void hud_draw_rect(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t color) {
+    sat_polygon_cmd_t cmd={
+        .x={(int16_t)(x-160),(int16_t)(x+(int16_t)w-160),
+            (int16_t)(x+(int16_t)w-160),(int16_t)(x-160)},
+        .y={(int16_t)(y-112),(int16_t)(y-112),
+            (int16_t)(y+(int16_t)h-112),(int16_t)(y+(int16_t)h-112)},
+        .color=color,.flags=0u
+    };
+    SAT_PANIC_IF_ERROR(sat_vdp1_draw_polygon(&cmd));
+}
+/* Segmented power meter (DS-style wedges), shown once Mario is hurt. */
+static void hud_draw_hp_bar(const sm64ds_player_t *player) {
+    if (player->health>=player->max_health && !player->dead) return;
+    const int16_t x=320-8*8-4,y=22;
+    hud_draw_box(x-2,y-2,68,9);
+    for (uint32_t i=0;i<player->max_health && i<8u;++i)
+        hud_draw_rect((int16_t)(x+(int16_t)i*8),y,6,5,
+                      i<player->health?SAT_RGB555(8,24,6):SAT_RGB555(24,6,6));
+}
 static sat_ascii_font_t hud_font __attribute__((section(".wram_l"),aligned(4)));
 static void draw_text(int x,int y,const char *text) {
     char run[44];
@@ -76,11 +95,24 @@ void sm64ds_hud_draw_text(int x,int y,const char *text) {
     draw_text(x,y,text);
 }
 void sm64ds_hud_draw_pause_menu(uint8_t selection,uint8_t exit_available) {
-    hud_draw_box(72,64,176,96);
-    draw_text(128,76,"PAUSED");
-    draw_text(104,104,selection==0u?"> RESUME":"  RESUME");
-    if (exit_available)
-        draw_text(104,124,selection==1u?"> EXIT COURSE":"  EXIT COURSE");
+    const int16_t bx=64,by=58,bw=192,bh=112;
+    const uint16_t white=SAT_RGB555(31,31,31);
+    hud_draw_box(bx,by,bw,bh);
+    hud_draw_rect(bx,by,bw,2,white);
+    hud_draw_rect(bx,by+bh-2,bw,2,white);
+    hud_draw_rect(bx,by,2,bh,white);
+    hud_draw_rect(bx+bw-2,by,2,bh,white);
+    hud_draw_rect(bx+2,by+2,bw-4,18,SAT_RGB555(4,8,20));
+    draw_text(136,by+7,"PAUSED");
+    if (selection==0u)
+        hud_draw_rect(bx+8,96,bw-16,14,SAT_RGB555(20,16,2));
+    draw_text(104,99,selection==0u?"> RESUME":"  RESUME");
+    if (exit_available) {
+        if (selection==1u)
+            hud_draw_rect(bx+8,116,bw-16,14,SAT_RGB555(20,16,2));
+        draw_text(104,119,selection==1u?"> EXIT COURSE":"  EXIT COURSE");
+    }
+    draw_text(108,148,"START: RESUME");
 }
 void sm64ds_hud_draw(const sm64ds_hud_frame_t *frame) {
     const sm64ds_player_t *player=frame->player;
@@ -114,6 +146,7 @@ void sm64ds_hud_draw(const sm64ds_hud_frame_t *frame) {
         hud_put_i32(&b,player->feet.z/ONE);hud_put_str(&b," Y:");
         hud_put_i32(&b,camera_state->yaw_view);
         draw_text(2,2,b.data);
+        hud_draw_hp_bar(player);
         return;
     }
     /* 4 and 5 are the swim clips: the stroke and treading water. */
@@ -187,6 +220,7 @@ void sm64ds_hud_draw(const sm64ds_hud_frame_t *frame) {
         hud_put_str(&b," V:");hud_put_u32(&b,hud_rooms_drawn);
     }
     draw_text(2,213,b.data);
+    hud_draw_hp_bar(player);
 }
 
 #else

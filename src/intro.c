@@ -22,6 +22,7 @@
 #include <saturn/model3d.h>
 #include <saturn/music.h>
 #include <saturn/music_codecs.h>
+#include <saturn/movie.h>
 #include <saturn/render3d.h>
 #include <saturn/scene.h>
 #include <saturn/scene3d.h>
@@ -89,6 +90,10 @@ static sat_cdfs_source_desc_t music_source_descs[2];
 static sat_asset_desc_t music_asset_descs[2];
 static sat_asset_t music_assets[2];
 static sat_music_t active_music;
+#ifdef SM64DS_HAS_LIBSATURN_INTRO_MOVIE
+/* Keep the decoder, CD ring and picture out of the executable stack. */
+static sat_movie_player_t intro_movie_player __attribute__((section(".wram_l")));
+#endif
 static uint8_t cd_mounted = 0u;
 static uint8_t music_open = 0u;
 
@@ -478,6 +483,24 @@ static void set_vdp2_palette(const uint16_t* pal) {
     (void)sat_vdp2_palette_upload(pal, 256u, 0u);
 }
 
+typedef struct { loading_screen_t *loading; } exec_progress_ctx_t;
+
+/* Runs inside the exec read (interrupts masked, VDP1 still alive): presents
+ * one loading frame per read chunk. `loading` is .bss, outside the WRAM-Low
+ * staging area the read overwrites. */
+static void exec_progress_present(void *context, uint32_t done, uint32_t total) {
+    loading_screen_t *loading = ((exec_progress_ctx_t *)context)->loading;
+    const uint16_t percent =
+        total != 0u ? (uint16_t)((done * 100u) / total) : 0u;
+    /* Interrupts are masked during the read: clear the held frame swap by
+     * polling (sat_wait_vblank works masked), or begin_frame stays BUSY. */
+    (void)sat_wait_vblank();
+    if (sat_begin_frame() != SAT_OK) return;
+    loading_screen_draw(loading, "NOW LOADING",
+                        loading_stage_label("EXT.BIN"), percent);
+    (void)sat_end_frame();
+}
+
 static void exec_castle_grounds(uint8_t entrance, int keep_display) {
     g_sm64ds_intro_stats.exec_attempts++;
     music_stop_and_close();
@@ -490,16 +513,17 @@ static void exec_castle_grounds(uint8_t entrance, int keep_display) {
         }
     }
     if (cd_mounted != 0u) {
-        /* Draw a "NOW LOADING" progress screen (lib-saturn sat_loading_screen_t)
-         * before reading the next stage. sat_exec_keep_display preserves it
-         * over the disc read; sat_exec blanks the display but it still shows
-         * for the frame that precedes the read. */
+        /* Present 0% briefly, then let the disc read drive the bar through
+         * sat_exec_keep_display_progress (one frame per read chunk). */
         static loading_screen_t loading;
         loading_screen_init(&loading);
         INTRO_MUST(sat_vdp1_set_erase_transparent());
-        INTRO_MUST(sat_begin_frame());
-        loading_screen_draw(&loading, "NOW LOADING", "EXT.BIN", 60u);
-        INTRO_MUST(sat_end_frame());
+        for (unsigned frame = 0u; frame < 12u; ++frame) {
+            INTRO_MUST(sat_begin_frame());
+            loading_screen_draw(&loading, "NOW LOADING",
+                                loading_stage_label("EXT.BIN"), 0u);
+            INTRO_MUST(sat_end_frame());
+        }
         stage_handoff_t arg = {
             .magic = STAGE_HANDOFF_MAGIC,
             .entrance = entrance,
@@ -508,7 +532,9 @@ static void exec_castle_grounds(uint8_t entrance, int keep_display) {
             .reserved = 0u
         };
         if (keep_display) {
-            (void)sat_exec_keep_display(&cd_volume, "EXT.BIN", &arg, sizeof(arg));
+            exec_progress_ctx_t progress_ctx = {.loading = &loading};
+            (void)sat_exec_keep_display_progress(&cd_volume, "EXT.BIN", &arg,
+                sizeof(arg), exec_progress_present, &progress_ctx);
         } else {
             (void)sat_exec(&cd_volume, "EXT.BIN", &arg, sizeof(arg));
         }
@@ -552,6 +578,17 @@ int main(void) {
     SAT_PANIC_IF_ERROR(sat_init(&video));
     SAT_PANIC_IF_ERROR(sat_vdp1_set_frame_mode(SAT_VDP1_FRAME_ON_SUBMIT));
 
+    init_audio_and_cd();
+#ifdef SM64DS_HAS_LIBSATURN_INTRO_MOVIE
+    if (cd_mounted != 0u) {
+        const sat_movie_play_options_t options = {SAT_PAD_START, 10u, 20u, 0u, 1u, {0u, 0u}};
+        uint8_t skipped = 0u;
+        /* A missing/bad optional file leaves the existing SM64DS intro usable. */
+        (void)sat_movie_play(&intro_movie_player, &cd_volume, &cd_block,
+                             "LSINTRO.MOV", &options, &skipped, 0);
+    }
+#endif
+
     /* Upload 3D models & 2D sprites into VDP1 VRAM */
     init_actor_model(
         &mario_face_model, &mf_mesh, mf_verts, mf_indices,
@@ -588,7 +625,6 @@ int main(void) {
     SAT_PANIC_IF_ERROR(sat_scene3d_faces_use_projected_storage(&scene.faces, scene_projected, INTRO_SCENE_CAP));
 
     init_vdp2_sky_backdrop();
-    init_audio_and_cd();
 
     /* Fixed 3D camera facing Mario's front (+Z in SM64DS BMD coordinates) */
     sat_camera3d_t camera = {0};
@@ -887,7 +923,8 @@ int main(void) {
                 INTRO_LOGO_MARIO64DS_H,
                 0u
             );
-            (void)sat_hud_text(&hud, "SEGA SATURN PORT", 96, 150);
+            (void)sat_draw_rect_screen(0, 144, 320u, 14u, SAT_RGB555(2, 3, 10));
+            (void)sat_hud_text(&hud, "SEGA SATURN PORT", 96, 147);
         } else if (state == INTRO_STATE_TITLE) {
             (void)sat_draw_sprite_screen(
                 &tex_banner_title,
@@ -897,17 +934,28 @@ int main(void) {
                 INTRO_BANNER_TITLE_H,
                 0u
             );
+            /* Twinkling star accents flanking the logo. */
+            if (((state_ticks / 8u) & 1u) == 0u) {
+                (void)sat_hud_text(&hud, "*", 34, 44);
+                (void)sat_hud_text(&hud, "*", 278, 64);
+            } else {
+                (void)sat_hud_text(&hud, "*", 52, 66);
+                (void)sat_hud_text(&hud, "*", 258, 42);
+            }
             if (((state_ticks / 15u) & 1u) == 0u || title_leaving != 0u) {
+                const int32_t press_bob =
+                    (sat_sin_deg((int32_t)((state_ticks * 6u) % 360u) * ONE) * 4) / ONE;
                 (void)sat_draw_sprite_screen(
                     &tex_banner_start,
                     160,
-                    186,
+                    (int16_t)(186 + press_bob),
                     INTRO_BANNER_START_W,
                     INTRO_BANNER_START_H,
                     0u
                 );
             }
-            (void)sat_hud_text(&hud, "D-PAD:TURN   Z:SKIP TO CASTLE", 44, 208);
+            (void)sat_draw_rect_screen(0, 200, 320u, 16u, SAT_RGB555(2, 3, 10));
+            (void)sat_hud_text(&hud, "D-PAD:TURN   Z:SKIP TO CASTLE", 44, 204);
         } else if (state == INTRO_STATE_PEACH) {
             /* Slide Peach's parchment letter smoothly into place on the left */
             uint32_t slide = state_ticks < 18u ? (18u - state_ticks) * 6u : 0u;
@@ -919,7 +967,8 @@ int main(void) {
                 INTRO_PEACH_LETTER_CARD_H,
                 0u
             );
-            (void)sat_hud_text(&hud, "START: SKIP", 220, 208);
+            (void)sat_draw_rect_screen(0, 200, 320u, 16u, SAT_RGB555(2, 3, 10));
+            (void)sat_hud_text(&hud, "START: SKIP", 220, 204);
         }
 
         INTRO_MUST(sat_end_frame());
