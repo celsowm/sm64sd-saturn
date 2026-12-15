@@ -107,6 +107,11 @@ int main(void) {
     sim.anim_time = &anim_time; sim.stars = &stars; sim.star_bits = &star_bits;
     sim.boss_defeated = &boss_defeated;
 
+    /* Long-range distances saturate instead of wrapping small. */
+    assert(sm64ds_actor_dist_xyz(238 * O, -100 * O, 10 * O) > 150 * O);
+    assert(sm64ds_actor_dist_xyz(300 * O, 0, 0) > 128 * O);
+    assert(sm64ds_actor_dist_xyz(10 * O, 0, 10 * O) == (3620 << 8));
+
     sat_pad_state_t pad = {0};
     pad.pressed = SAT_PAD_A;    /* mid-air A edge: grab intent */
     stage_simulation_step(&sim, &pad, 0);

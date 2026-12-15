@@ -765,27 +765,25 @@ him, matching the DS; defeating him needs behind-grabs and three throws.
 The full behind-grab/throw/damage/defeat cycle is host-tested through
 the real sim step (`tests/host_simgrab.c`: mid-air A grab from behind in
 CHASE, then X+jump throw), and the state machine itself in
-`tests/host_enemies2.c`. An in-engine winning pad is still not recorded:
-the behind window is ~20–60 steps (boss turns ~2°/step, apex grabs are
-rejected by the vertical check, THROW_BOMB interrupts chase, and the
-king walks under a stationary jumping player so attempts bounce off his
-head), while the probe's steps-per-field ratio and sparse pad polls
-(random phase vs keyframe holds, measured with boss-state memory dumps)
-move any fixed-field grab attempt out of the window; sidestep, lap,
-oscillation and A-spam variants were tried and the king front-grabs
-first every time. One grab did succeed in-engine (southwest point,
-boss state dumps show HELD -> THROWN) but the held king immediately
-dropped via the arena-exit height branch on the slope (player below
-home-10 DS units) and bounced off the west cliff with no HP loss.
-A fetch-a-walking-bomb route (carry, throw at the king for KNOCKBACK)
-was also scouted: long camera-relative legs rotate the camera
-(strafe-hold = circular running; backward holds are stable), and the
-boss false-triggered his intro at ~240 units during the scout
-(suspected 32-bit overflow in `sm64ds_actor_dist_xyz`'s squared sum at
-long range, which also froze the player mid-route) — recorded here as
-an open anomaly to check in the distance helper. Recording the win
-needs a feedback pad or deterministic poll/step locking, not more
-fixed timing. Average probe time was 48.8 ms/draw before the port.
+`tests/host_enemies2.c`. **Winning pad recorded** (`tests/bob_boss_win.pad`,
+verified twice in the probe: boss `defeated=1` in the memory dump with
+the defeat dialogue on screen). Route: southwest sidestep during
+ACTIVATE to a flat point ~17 units out, wide-hold (8-field) A-spam
+behind-grab in early CHASE (the window is ~20 steps: boss turns
+~2°/step, apex grabs fail the vertical check, and the king walks under
+a stationary jumping player so attempts bounce off his head — the
+point/dist/phase combination above is what makes it land), east carry
++ west diameter throw (HP 3->2), then standing-spam grabs in the wide
+DAMAGED/GETUP windows at dist ~18 east of each landing spot with
+diameter throws (2->1, 1->0). Timing is deterministic for this exact
+pad under the probe harness (boss-state memory dumps calibrated each
+section; later sections were iterated with the prefix frozen). Two
+bugs found along the way: `sm64ds_actor_dist_xyz`'s squared sum
+wrapped mod 2^32 at long range (false small distances — the king
+false-triggered his intro ~240 units away during scouting; now
+saturating-clamped per component, host-tested), and pad polls are
+sparse (~3–6 fields near the king), so sub-4-field keyframe holds
+alias away entirely. Average probe time was 48.8 ms/draw before the port.
 
 **Verified terrace route.** `tests/bob_climb.pad` starts at the main
 entrance and completes two climbs. At field 950 Mario is grounded on the

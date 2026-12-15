@@ -22,8 +22,19 @@ uint16_t sm64ds_actor_approach_ang(uint16_t cur, uint16_t target, int32_t step) 
 }
 
 int32_t sm64ds_actor_dist_xyz(int32_t dx, int32_t dy, int32_t dz) {
-    const int32_t ax = dx >> 8, ay = dy >> 8, az = dz >> 8;
-    return (int32_t)sat_isqrt32((uint32_t)(ax * ax + ay * ay + az * az)) << 8;
+    /* Saturating clamp before squaring: the largest threshold any
+     * caller compares against is 128 units (BMB_WAKE_DIST), and an
+     * unclamped squared sum wraps mod 2^32 at long range, reading as
+     * a small distance (false boss-intro trigger observed in probe
+     * runs at ~240 units). Clamping each component to 37500 (=146
+     * units at this scale) keeps the sum in uint32 range and every
+     * threshold comparison exact or safely above threshold. */
+    int32_t ax = dx >> 8, ay = dy >> 8, az = dz >> 8;
+    if (ax > 37500) ax = 37500; else if (ax < -37500) ax = -37500;
+    if (ay > 37500) ay = 37500; else if (ay < -37500) ay = -37500;
+    if (az > 37500) az = 37500; else if (az < -37500) az = -37500;
+    const uint32_t sum = (uint32_t)(ax * ax) + (uint32_t)(ay * ay) + (uint32_t)(az * az);
+    return (int32_t)sat_isqrt32(sum) << 8;
 }
 
 int32_t sm64ds_actor_dist_xz(int32_t dx, int32_t dz) {
