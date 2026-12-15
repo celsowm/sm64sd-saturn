@@ -47,5 +47,5 @@ void sm64ds_actor_kind_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* 
         return;
     }
     if (k->update) { k->update(k, col, pl, hit); return; }
-    sm64ds_actor_behavior_update_chaser(k,col,pl,hit);
+    /* Static kinds (and any kind without a behavior module) do not update. */
 }

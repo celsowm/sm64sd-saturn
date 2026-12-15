@@ -26,6 +26,7 @@ void sm64ds_player_reset(sm64ds_player_t *p) {
     p->climbing=0;p->climb_cooldown=0;p->climb_top=(sat_vec3_t){0,0,0};p->climb_steps=0;
     if(!p->max_health)p->max_health=SM64DS_PLAYER_MAX_HEALTH;
     p->health=p->max_health;p->invuln=0;p->dead=0;p->death_timer=0;
+    p->grabbed=0;p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
     p->held_yaw=0;
     ++p->resets;
 }
@@ -61,6 +62,39 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
         return;
     }
     ++p->ticks;
+    if(p->grabbed) return;   /* King Bob-omb carry: the sim sets feet */
+    if(p->thrown) {
+        /* Launched by the king: ballistic at the launch velocity with the
+         * normal gravity, no input, until a floor is met. */
+        p->thrown_vy-=ONE/8;
+        if(p->thrown_vy< -6*ONE)p->thrown_vy=-6*ONE;
+        const int32_t old_y=p->feet.y;
+        for(int step=0;step<4&&p->thrown;++step) {
+            p->feet.x+=p->thrown_vx/4;p->feet.z+=p->thrown_vz/4;
+            p->feet.y+=p->thrown_vy/4;
+            sm64ds_collision_push_player(p,w,0);
+            int32_t floor=0;sat_vec3_t fnorm={0,ONE,0};uint8_t fslip=0;
+            if(p->thrown_vy<=0&&sm64ds_floor_query(w,p->feet.x,p->feet.z,
+                    old_y+ONE/4,&floor,&fnorm,&fslip,0,1)&&
+               p->feet.y<=floor+ONE/8) {
+                p->feet.y=floor;p->thrown=0;
+                p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
+                p->velocity_y=0;p->knock_x=p->knock_z=0;p->grounded=1;
+                ++p->landings;
+                sm64ds_swim_leave(p);
+            } else p->grounded=0;
+        }
+        if(p->thrown) {
+            int32_t surface=0;
+            if(sm64ds_water_surface(w,p->feet.x,p->feet.z,p->feet.y,&surface)&&
+               p->feet.y<surface-SWIM_FLOAT) {
+                p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
+                sm64ds_swim_enter(p,surface);
+            }
+        }
+        if(p->thrown&&p->feet.y< -160*ONE)sm64ds_player_reset(p);
+        return;
+    }
     if (jump) p->held_yaw=0;   /* unused; kept for ABI stability */
     if(p->swimming) {
         sm64ds_swim_step(p,w,jump);

@@ -14,7 +14,7 @@ class ActorSpec:
     max_size: int = 24
     max_depth: int = 280
     one_sided: bool = True
-    behavior: int = 0          # 0 static, 1 chaser (see runtime/actors/actor.h)
+    behavior: int = 0          # 0 static; 7/8/9 ported kinds (see runtime/actors/actor.h)
     speed: float = 0.0         # Saturn units per 60 Hz step
     range_: float = 0.0
     radius: float = 0.0
@@ -34,11 +34,12 @@ class ActorSpec:
 
 
 ACTORS = {
-    # Behavior 7 is the daBmb_c port in runtime/actors/actor.c: its speeds,
-    # ranges, fuse and blast are the decomp's own, not these fields.
+    # Behaviors 7/8/9 are the daBmb_c/daKrb_c/daRedBombhei_c ports in
+    # runtime/actors/behaviors/: their speeds, ranges and timers are the
+    # decomp's own, not these fields.
     'BOMBHEI': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.0, behavior=7, radius=5.0),
-    'RED_BOMBHEI': ActorSpec('data/enemy/bombhei/red_bombhei.bmd', scale=1.0, behavior=1, speed=0.9, range_=70.0, radius=5.0, fuse_steps=60, blast=14.0),
-    'KURIBO': ActorSpec('data/enemy/kuribo/kuribo_model.bmd', behavior=1, speed=0.35, range_=45.0, radius=5.0),
+    'RED_BOMBHEI': ActorSpec('data/enemy/bombhei/red_bombhei.bmd', scale=1.0, behavior=9, radius=5.0),
+    'KURIBO': ActorSpec('data/enemy/kuribo/kuribo_model.bmd', behavior=8, radius=5.0),
     'BOMBKING': ActorSpec('data/enemy/bombking/bomb_king.bmd', byte_budget=10240, behavior=2, speed=0.3,
                         range_=120.0, radius=10.0, hp=3, top=20.0, stun_steps=180),
     'NOKONOKO': ActorSpec('data/enemy/nokonoko/nokonoko.bmd'),

@@ -94,7 +94,17 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
     unlock_init = f'.unlock=&actor_kind_{unlock_by.lower()}.defeated,' if unlock_by else ''
     star_init = f'.star_bit={star_bit},' if star_bit else ''
     hooks = (',.init=sm64ds_bombhei_init,.update=sm64ds_bombhei_update,.grab=sm64ds_bombhei_grab'
-             if behavior == 7 else '')
+             if behavior == 7 else
+             ',.init=sm64ds_kuribo_init,.update=sm64ds_kuribo_update'
+             if behavior == 8 else
+             ',.init=sm64ds_red_bombhei_init,.update=sm64ds_red_bombhei_update'
+             if behavior == 9 else
+             ',.init=sm64ds_boss_init'
+             if behavior == 2 else
+             ',.init=sm64ds_wanwan_init'
+             if behavior == 5 else
+             ',.init=sm64ds_ironball_init'
+             if behavior == 6 else '')
     c = [f'/* Generated actor kind {name} from {bmd_path}. Private ROM data. */',
          '#include "actors/actor.h"', unlock_decl,
          f'static const sat_vec3_t {name}_vertices[]={{', ',\n'.join(_vec(v) for v in verts), '};',

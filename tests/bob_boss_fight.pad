@@ -1,5 +1,7 @@
-# BOSS.BIN starts on the summit beside King Bob-omb. Jump west toward him
-# and let the stomp bounces finish the fight. Check for the star at field 510.
+# BOSS.BIN starts on the summit beside King Bob-omb. Walk west into him
+# and stop: intro -> activate -> chase, then his front grab carries Mario
+# overhead and throws him down the mountain (launch damage). The press
+# starts at field 400 to clear probe boot. Verified in-engine 2026-12-15.
 0 NONE
-105 UP+B+A
-130 NONE
+400 UP+B
+436 NONE

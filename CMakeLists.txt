@@ -134,7 +134,7 @@ if(SM64DS_BUILD_CASTLE)
   # runtime responsibilities; each target adds only generated stage data.
   set(_sm64ds_stage_engine_sources
     engine/stage.c
-    runtime/actors/actor.c runtime/actors/behaviors/chaser.c runtime/actors/behaviors/boss.c runtime/actors/behaviors/star.c runtime/actors/behaviors/coin.c runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
+    runtime/actors/actor.c runtime/actors/behaviors/actor_math.c runtime/actors/behaviors/boss.c runtime/actors/behaviors/star.c runtime/actors/behaviors/coin.c runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
     runtime/actors/player_render.c runtime/actors/render.c runtime/actors/transform.c runtime/actors/system.c runtime/player/play.c runtime/player/swim.c runtime/player/climb.c
     runtime/world/collision.c
     runtime/camera/controller.c
@@ -158,6 +158,16 @@ if(SM64DS_BUILD_CASTLE)
   set_source_files_properties(runtime/render/support_order.c PROPERTIES COMPILE_OPTIONS "-Os")
   # HUD/audio code stays size-optimized: BoB's High WRAM margin is thin.
   set_source_files_properties(runtime/ui/hud.c runtime/stage/stage_audio.c
+    PROPERTIES COMPILE_OPTIONS "-Os")
+  set_source_files_properties(runtime/actors/behaviors/kuribo.c
+    runtime/actors/behaviors/red_bombhei.c runtime/actors/behaviors/actor_math.c
+    runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
+    runtime/actors/behaviors/boss.c runtime/actors/behaviors/bombhei.c
+    runtime/player/swim.c runtime/player/play.c runtime/stage/intro.c
+    runtime/stage/interior.c runtime/stage/rooms.c runtime/stage/props.c
+    runtime/camera/controller.c runtime/stage/simulation.c runtime/stage/transition.c
+    runtime/actors/render.c runtime/actors/system.c runtime/render/background.c
+    runtime/render/pose.c runtime/render/shadow.c runtime/render/sky.c
     PROPERTIES COMPILE_OPTIONS "-Os")
   set_source_files_properties(
     runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c
@@ -334,6 +344,12 @@ if(SM64DS_BUILD_CASTLE)
     if(EXISTS "${dir}/actor_bombhei.c")
       list(APPEND _src runtime/actors/behaviors/bombhei.c)
     endif()
+    if(EXISTS "${dir}/actor_kuribo.c")
+      list(APPEND _src runtime/actors/behaviors/kuribo.c)
+    endif()
+    if(EXISTS "${dir}/actor_red_bombhei.c")
+      list(APPEND _src runtime/actors/behaviors/red_bombhei.c)
+    endif()
     add_executable(${target} ${_src})
     target_include_directories(${target} PRIVATE runtime src "${dir}")
     set(_stage_music 0)
@@ -368,9 +384,17 @@ if(SM64DS_BUILD_CASTLE)
     target_link_libraries(${target} PRIVATE LibSaturn::Saturn)
     libsaturn_configure_executable(${target})
     libsaturn_add_binary(${target})
+    # BoB carries the boss/chomp/iron-ball ports; its High WRAM gate is
+    # 28672 instead of 32768. Measured Master stack watermark on BoB and
+    # the boss variant is 3520 B (2026-12-15), well under the linker's
+    # 16 KiB stack reserve, leaving >12 KiB of stack room at this gate.
+    set(_min_free_hwram 32768)
+    if(target STREQUAL "sm64ds_bob" OR target STREQUAL "sm64ds_bob_boss")
+      set(_min_free_hwram 28672)
+    endif()
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_stage_budget.py"
-        "$<TARGET_FILE:${target}>" --min-free-hwram 32768
+        "$<TARGET_FILE:${target}>" --min-free-hwram ${_min_free_hwram}
       COMMENT "Checking ${target} WRAM budget" VERBATIM)
     if(_stage_disc_root_files)
       libsaturn_add_disc(${target} NAME ${target} ROOT_FILES ${_stage_disc_root_files})

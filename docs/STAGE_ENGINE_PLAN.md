@@ -634,11 +634,73 @@ first blast drops, water explosions, stomp/punch hit flags, the walk animation
 and the Bob-omb colour. Pink Bob-omb, Goomba, Chain Chomp and the iron balls
 still use estimated values.
 
-**Verified boss route.** `tests/bob_boss_fight.pad` starts from the summit
-test spawn at (150, 268, −345), facing the boss. One jump toward him and
-the ensuing stomp bounces defeat him and collect star 1. At probe field 510,
-Mario is grounded with full health and `boss_hp=0, star_bits=1`. Average
-probe time is 48.8 ms/draw.
+**Chain Chomp, iron ball and King Bob-omb ported (2026-12-15).** The Chain
+Chomp (`WANWAN`, `runtime/actors/behaviors/wanwan.c`) now follows
+`daWanwan_c`: WAIT/WALK hop cycle at the slack extension, the aimed ATTACK
+lunge at full extension, RestrictToChain every step, front-90° contact
+damage 3, and BOMB_DAMAGE from Bob-omb blasts (the port publishes
+`hit.blast_*`). The escape-demo cutscene and giant-damage entry wait on
+the stump/fence bake and player attack flags. The iron ball
+(`IRONBALL`, `runtime/actors/behaviors/ironball.c`) follows `daIbl_c`
+kind physics: slope acceleration by floor-normal multiples, flat/path
+speed caps, slope-follow vertical speed, roll-off touchdown bounce and
+contact damage 2. Level path node data is not baked, so BoB's two kind 0
+spawner placements behave as their spawned path balls would on the open
+slope (start at the default 10-unit speed, break at the bottom of the
+run, respawn at the dispenser after the 0x7f-frame reload); directly
+placed balls stay destroyed when broken. King Bob-omb (`BOMBKING`,
+`runtime/actors/behaviors/boss.c`) follows `daBombking_c`'s state
+machine: inactive/intro/activate gating, turn-limited chase with arena
+exit to walk-home and wall/airborne falls to the return-home leap,
+front-contact grab -> carry -> throw of the player (new grabbed/thrown
+player states driven through the hit struct), player grab from behind
+into held/thrown with health lost on landing, damaged/get-up, hill
+bounce, explosion knockback (health lost on entry) and defeat after the
+third landing. THROW_BOMB (spawned Bob-ombs) and the talk states remain
+pending a spawn system and dialogue; intro/home/defeat talks are short
+facing pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
+checks chain restraint and lunge, slope rolling and spawner respawn,
+boss activation, front grab/carry/throw launch and behind-grab landing
+damage. BoB's High WRAM gate is 28672 B for the bob/bob_boss targets:
+measured Master stack watermark is 3520 B (2026-12-15, route and boss
+pads), leaving >12 KiB of stack room above the 16 KiB linker reserve.
+
+**Goomba and Bob-omb Buddy ported (2026-12-15).** The Goomba (`KURIBO`,
+behavior 8, `runtime/actors/behaviors/kuribo.c`) now follows the decomp's
+`daKrb_c` capless branch instead of the estimated chaser: STATE_WALK
+wander/chase (heading-hold 25 frames, wander reroll 100 frames, chase hop
+then run at the per-type table speeds), STATE_JUMP, STATE_ATTACKED_MARIO,
+the 500-unit chase radius shrinking while stuck, the stuck/unstick checks,
+the 50-unit ledge reach, far-player home deactivation at 1,500 units, and
+the contact rules (stomp kills and bounces; a side touch in STATE_WALK
+hurts for the per-type table damage — NORMAL 1 — and hops away). The
+per-type tables (walk/run/jump/vertical accel/cylinder height/damage) were
+extracted by content from overlay 84; the decomp's ov084 addresses are from
+another ROM revision. Only NORMAL (actor 200) placements are baked in any
+enabled stage, so the type index is fixed at NORMAL with the full tables in
+code. Not ported: enemy caps and the flee paths, Yoshi eat/egg, tumble,
+pause, king minions, silver-star rewards, water-surface death, and the DS
+death-animation length (the 300-step respawn cadence is retained). The
+Bob-omb Buddy (`RED_BOMBHEI`, behavior 9,
+`runtime/actors/behaviors/red_bombhei.c`) is no longer an exploding chaser:
+it stands still and turns to face a player within 300 units, per
+`daRedBombhei_c` idle. Its talk state and the cannon-opening cutscene wait
+on a talk system and the CANNON/CANNON_SHUTTER objects. Both ports share
+approach/distance/RNG helpers (`behaviors/actor_math.c`); the generic
+estimated chaser is deleted. `tests/host_kuribo.c` (run by
+`tests/test_play.py`) checks wander, chase hop, stomp, side-touch hop,
+ledge turn, far reset and buddy facing on a flat floor. Chain Chomp and
+the iron balls still use estimated values.
+
+**Verified boss route (updated 2026-12-15).** `tests/bob_boss_fight.pad`
+starts from the summit test spawn at (150, 268, −345), walks west into the
+king and stops: intro -> activate -> chase -> front grab -> carry -> throw
+(verified in the probe: Mario carried overhead, then launched down the
+mountain with launch damage). The pre-port pad (jump + stomp bounces)
+only head-bounces on the inactive king now — stomping no longer damages
+him, matching the DS; defeating him needs behind-grabs and three throws
+(logic covered by `tests/host_enemies2.c`, in-engine win pad not yet
+recorded). Average probe time was 48.8 ms/draw before the port.
 
 **Verified terrace route.** `tests/bob_climb.pad` starts at the main
 entrance and completes two climbs. At field 950 Mario is grounded on the
@@ -859,7 +921,8 @@ ROM's `bombhei_map` level data). Source of truth for behaviour: the decomp
 file in the last column. The ROM has 190 objects in these lists, 29 kinds.
 
 Status key: **P** ported 1:1, **E** kind exists but values are estimates,
-**S** static (drawn, no behaviour), **X** not in the runtime at all.
+**S** static (drawn, no behaviour), **S+** partial behaviour ported,
+**X** not in the runtime at all.
 
 | Actor (ROM name) | Objects | Role on the climb | Decomp source | Status |
 |---|---|---|---|---|
@@ -868,12 +931,12 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | TATEFUDA | 12 | signposts, text | (level data) | S |
 | HATENA_BLOCK | 3 | `?` block, releases an item | `d_a_obj_hatena_block.cpp` | S: no hit behaviour |
 | BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (colour, stomp, coin, water still open) |
-| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | E |
-| KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | E |
-| IRONBALL | 4 | rolling ball on the slope | `d_a_choropu.cpp` | E |
-| WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | E |
+| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | S+: idle facing ported; talk/cannon pending |
+| KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
+| IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (path-node following pending bake; spawner-as-ball) |
+| WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo pending stump/fence) |
 | WANWAN_SHUTTER | 1 (star 1) | gate for the chomp | `d_a_obj_wanwan_shutter.cpp` | X |
-| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | E |
+| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (throw-bomb/talk pending spawn + dialogue) |
 | STAR1 (STARBASE, STAR) | 2 + 1 | star spawn points | `d_a_star.cpp` | E: star collect works, the spawn-point props are S |
 | UPDOWN_LIFT | 2 | up-down lift on the climb | `d_a_obj_rotate_updown_lift.cpp` | X |
 | BOMB_SEESAW | 1 | seesaw | `d_a_obj_seesaw.cpp` | X |
@@ -900,7 +963,7 @@ health. Order:
 1. Moving platforms and blockers: UPDOWN_LIFT, BOMB_SEESAW, BLOCK_L, PILE,
    HANSWITCH + SWITCHDOOR.
 2. Cannon and lid (`CANNON`, `CANNON_SHUTTER`).
-3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers.
+3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers. (2026-12-15: all ported except the WANWAN shutter and the cannon/talk systems behind RED_BOMBHEI and BOMBKING throw-bomb; Bob-omb leftovers open.)
 4. Items: ONEUPKINOKO, HEART, HATENA_BLOCK, coin drop.
 5. Decorative: YAJIRUSI, WATERBOMB.
 
@@ -940,11 +1003,13 @@ HEAD and 1 in the tree), so the routes diverge in gameplay, not only in
 rendering. The Bob-omb port is the BoB change, so that is the likely cause.
 It is not isolated yet. Re-record the routes after Phase 2.
 
-**Blocked: Goomba contact values.** The decomp's `daKrb_c` reads its damage
+**Resolved: Goomba contact values.** The decomp's `daKrb_c` reads its damage
 per type from `data_ov084_02130204`. The decomp's overlay addresses do not
 match this ROM (overlay 84 here is at 0x0211e580), so the table is not at that
-address. Find it by content in the ROM, or take it from another source, before
-porting Goomba contact.
+address. Found by content (2026-12-15): the death-sound table
+(0x110/0xd6/0x111/0xd6) sits at 0x2125780 in overlay 84, and the walk/run/
+jump/accel/scale/cylinder/damage tables follow at the decomp's relative
+spacing. The Goomba port uses them.
 
 **Not started:** every Phase 2 item, and Phase 3 verification. The first
 Phase 2 blocker is stomp for enemies. Only the boss has a stomp path in

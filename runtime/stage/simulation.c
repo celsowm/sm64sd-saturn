@@ -77,6 +77,16 @@ void stage_simulation_step(stage_simulation_t *s,
         if (hit.star_index) *s->star_bits|=hit.star_bit;
         if (hit.boss_defeated) *s->boss_defeated=1;
         if (hit.coins) sm64ds_player_add_coins(player,hit.coins);
+        if (hit.player_launched) {
+            /* King Bob-omb throw: ballistic flight from next step. */
+            player->grabbed=0;player->thrown=1;
+            player->thrown_vx=hit.launch_vx;player->thrown_vy=hit.launch_vy;
+            player->thrown_vz=hit.launch_vz;
+            player->knock_x=player->knock_z=0;
+        }
+        if (hit.player_carried) {
+            player->grabbed=1;player->climbing=0;player->feet=hit.carry_pos;
+        }
         if (hit.bounce) { player->velocity_y=4*ONE;player->grounded=0; }
         if (hit.count) {
             sm64ds_player_hurt(player,hit.damage?hit.damage:1,

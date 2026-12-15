@@ -55,33 +55,10 @@
 enum { BMB_WALKING, BMB_TURNING, BMB_HOPPING, BMB_CARRIED, BMB_THROWN, BMB_DORMANT };
 #define BMB_CHASE_BIT 0x100
 
-static uint32_t s_bmb_rng = 0x2545f491u;
-static uint16_t bmb_random16(void) {
-    s_bmb_rng = s_bmb_rng * 1664525u + 1013904223u;
-    return (uint16_t)(s_bmb_rng >> 16);
-}
-
-static int32_t bmb_approach(int32_t v, int32_t target, int32_t step) {
-    if (v < target) { v += step; if (v > target) v = target; }
-    else if (v > target) { v -= step; if (v < target) v = target; }
-    return v;
-}
-/* ApproachLinear on an s16 angle: linear, no wrap, like the DS. */
-static uint16_t bmb_approach_ang(uint16_t cur, uint16_t target, int32_t step) {
-    return (uint16_t)bmb_approach((int16_t)cur, (int16_t)target, step);
-}
-static uint16_t bmb_angle(int32_t dx, int32_t dz) { return (uint16_t)sat_atan2_16(dx, dz); }
+/* Approach/dist/RNG helpers are shared: see behaviors/actor_math.c. */
 static uint16_t bmb_angle_diff(uint16_t a, uint16_t b) {
     int32_t d = (int16_t)(uint16_t)(a - b);
     return (uint16_t)(d < 0 ? -d : d);
-}
-static int32_t bmb_dist_xz(int32_t dx, int32_t dz) {
-    const int32_t ax = dx >> 8, az = dz >> 8;
-    return (int32_t)sat_isqrt32((uint32_t)(ax * ax + az * az)) << 8;
-}
-static int32_t bmb_dist_xyz(int32_t dx, int32_t dy, int32_t dz) {
-    const int32_t ax = dx >> 8, ay = dy >> 8, az = dz >> 8;
-    return (int32_t)sat_isqrt32((uint32_t)(ax * ax + ay * ay + az * az)) << 8;
 }
 
 /* func_ov102_0214b384: the fuse only ever shortens. */
@@ -101,13 +78,13 @@ static void bmb_walk(sm64ds_actor_kind_t* k, uint32_t i) {
 static void bmb_start_turn(sm64ds_actor_kind_t* k, uint32_t i, const sat_vec3_t* mario) {
     k->vz[i] = (k->vz[i] & BMB_CHASE_BIT) | BMB_TURNING;
     if (k->vz[i] & BMB_CHASE_BIT) {
-        k->tgt[i] = bmb_angle(mario->x - k->pos[i].x, mario->z - k->pos[i].z);
+        k->tgt[i] = sat_atan2_16(mario->x - k->pos[i].x, mario->z - k->pos[i].z);
         return;
     }
     const sat_vec3_t home = k->positions[i];
-    k->tgt[i] = bmb_angle(home.x - k->pos[i].x, home.z - k->pos[i].z);
-    if (bmb_dist_xyz(k->pos[i].x - home.x, k->pos[i].y - home.y, k->pos[i].z - home.z) >= BMB_STRAY) return;
-    k->tgt[i] = (uint16_t)(k->tgt[i] + bmb_random16());
+    k->tgt[i] = sat_atan2_16(home.x - k->pos[i].x, home.z - k->pos[i].z);
+    if (sm64ds_actor_dist_xyz(k->pos[i].x - home.x, k->pos[i].y - home.y, k->pos[i].z - home.z) >= BMB_STRAY) return;
+    k->tgt[i] = (uint16_t)(k->tgt[i] + sm64ds_actor_random16());
 }
 
 /* func_ov102_0214ae1c + func_ov102_0214baa0: blast, then back home dormant. */
@@ -120,11 +97,18 @@ static void bmb_detonate(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player
     const int32_t h = sat_fx16_mul(BMB_CYL_H, grow);
     const int32_t dx = pl->feet.x - k->pos[i].x, dz = pl->feet.z - k->pos[i].z;
     const int32_t dy = pl->feet.y - k->pos[i].y;
-    const int32_t dist = bmb_dist_xz(dx, dz);
+    const int32_t dist = sm64ds_actor_dist_xz(dx, dz);
     if (dist < r && dy < h && dy > -BMB_MARIO_H && !pl->invuln && !pl->dead) {
         sm64ds_actor_push_away(hit, dx, dz, dist);
         hit->damage = 2;                         /* mHurtDamage */
     }
+    /* Publish the blast for chain reactions (chomp bomb damage, boss
+     * knockback, iron-ball break): consumers add their own cylinder
+     * radius, so this is the bomb's swollen radius without Mario's. */
+    hit->blast_x = k->pos[i].x;
+    hit->blast_y = k->pos[i].y;
+    hit->blast_z = k->pos[i].z;
+    hit->blast_r = sat_fx16_mul(BMB_CYL_R, grow);
     k->vz[i] = BMB_DORMANT;
     k->vx[i] = k->vy[i] = 0;
     k->tm[i] = 0;
@@ -140,7 +124,7 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
     for (uint32_t i = 0; i < k->count; ++i) {
         int32_t state = k->vz[i] & 0xff;
         if (state == BMB_DORMANT) {   /* State5: wake once Mario is far enough */
-            const int32_t d = bmb_dist_xyz(mario->x - k->pos[i].x, mario->y - k->pos[i].y,
+            const int32_t d = sm64ds_actor_dist_xyz(mario->x - k->pos[i].x, mario->y - k->pos[i].y,
                                            mario->z - k->pos[i].z);
             if (d >= BMB_WAKE_DIST) {
                 k->vz[i] = 0;
@@ -169,12 +153,12 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
                 if (k->turn[i]) --k->turn[i];
                 if (variant != 1) {
                     if (!chasing) {
-                        k->vx[i] = bmb_approach(k->vx[i], BMB_WALK, BMB_WALK_ACC);
+                        k->vx[i] = sm64ds_actor_approach(k->vx[i], BMB_WALK, BMB_WALK_ACC);
                         /* func_ov102_0214b988: notice Mario ahead of it. */
-                        const int32_t nd = bmb_dist_xyz(mario->x - k->pos[i].x, mario->y - k->pos[i].y,
+                        const int32_t nd = sm64ds_actor_dist_xyz(mario->x - k->pos[i].x, mario->y - k->pos[i].y,
                                                         mario->z - k->pos[i].z);
                         if (nd <= BMB_NOTICE_DIST &&
-                            bmb_angle_diff(bmb_angle(mario->x - k->pos[i].x, mario->z - k->pos[i].z), ang)
+                            bmb_angle_diff(sat_atan2_16(mario->x - k->pos[i].x, mario->z - k->pos[i].z), ang)
                                 < BMB_NOTICE_ANGLE) {
                             k->vz[i] |= BMB_CHASE_BIT;
                             bmb_light_fuse(k, i, BMB_FUSE_STEPS);
@@ -183,19 +167,19 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
                             k->vz[i] = (k->vz[i] & BMB_CHASE_BIT) | BMB_HOPPING;
                         } else if (variant == 5) {
                             const sat_vec3_t home = k->positions[i];
-                            ang = bmb_approach_ang(ang, bmb_angle(home.x - k->pos[i].x, home.z - k->pos[i].z), BMB_TURN_HOME);
+                            ang = sm64ds_actor_approach_ang(ang, sat_atan2_16(home.x - k->pos[i].x, home.z - k->pos[i].z), BMB_TURN_HOME);
                         } else {
                             const sat_vec3_t home = k->positions[i];
                             if (k->turn[i] == 0 ||
-                                bmb_dist_xyz(k->pos[i].x - home.x, k->pos[i].y - home.y,
+                                sm64ds_actor_dist_xyz(k->pos[i].x - home.x, k->pos[i].y - home.y,
                                              k->pos[i].z - home.z) >= BMB_STRAY) {
                                 k->vx[i] = BMB_WALK;
                                 bmb_start_turn(k, i, mario);
                             }
                         }
                     } else {
-                        k->vx[i] = bmb_approach(k->vx[i], BMB_CHASE, BMB_CHASE_ACC);
-                        ang = bmb_approach_ang(ang, bmb_angle(mario->x - k->pos[i].x, mario->z - k->pos[i].z), BMB_TURN_FAST);
+                        k->vx[i] = sm64ds_actor_approach(k->vx[i], BMB_CHASE, BMB_CHASE_ACC);
+                        ang = sm64ds_actor_approach_ang(ang, sat_atan2_16(mario->x - k->pos[i].x, mario->z - k->pos[i].z), BMB_TURN_FAST);
                     }
                 }
             } else if (state == BMB_TURNING || state == BMB_HOPPING) {   /* State1; State2 turns in the air */
@@ -210,7 +194,7 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
                     if (!chasing) k->vx[i] = BMB_WALK;
                     bmb_start_turn(k, i, mario);
                 } else {
-                    ang = bmb_approach_ang(ang, k->tgt[i], chasing ? BMB_TURN_FAST : BMB_TURN_SLOW);
+                    ang = sm64ds_actor_approach_ang(ang, k->tgt[i], chasing ? BMB_TURN_FAST : BMB_TURN_SLOW);
                     if (state == BMB_TURNING && ang == k->tgt[i]) bmb_walk(k, i);
                 }
             } else if (state == BMB_THROWN) {
@@ -286,7 +270,7 @@ void sm64ds_bombhei_grab(sm64ds_actor_kind_t* k, const sm64ds_player_t* pl, uint
         if (k->tm[i] != 0 && k->tm[i] <= 8) continue;
         const int32_t dx = k->pos[i].x - pl->feet.x, dz = k->pos[i].z - pl->feet.z;
         const int32_t dy = k->pos[i].y - pl->feet.y;
-        if (bmb_dist_xz(dx, dz) < BMB_CYL_R + BMB_MARIO_R + 4 * ONE && dy > -8 * ONE && dy < BMB_MARIO_H) {
+        if (sm64ds_actor_dist_xz(dx, dz) < BMB_CYL_R + BMB_MARIO_R + 4 * ONE && dy > -8 * ONE && dy < BMB_MARIO_H) {
             k->vz[i] = (k->vz[i] & BMB_CHASE_BIT) | BMB_CARRIED;   /* bd20 */
             k->vx[i] = k->vy[i] = 0;
             bmb_light_fuse(k, i, BMB_FUSE_STEPS);

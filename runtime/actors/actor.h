@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7 };
+enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7, SM64DS_ACTOR_KURIBO = 8, SM64DS_ACTOR_RED_BOMBHEI = 9 };
 enum { SM64DS_ACTOR_IDLE = 0, SM64DS_ACTOR_CHASING = 1, SM64DS_ACTOR_DEAD = 2, SM64DS_ACTOR_FUSE = 3, SM64DS_ACTOR_STUNNED = 4, SM64DS_ACTOR_HIDDEN = 5, SM64DS_ACTOR_HELD = 6, SM64DS_ACTOR_FLYING = 7 };
 
 /* Result of one update: how many actors hit the player, the summed push
@@ -25,6 +25,14 @@ typedef struct {
     uint8_t star_index;      /* star kind's stage star number (1..) */
     uint8_t star_bit;        /* save bit for the collected star */
     uint8_t boss_defeated;   /* boss hp hit 0 this step */
+    /* Explosion this step (Bob-omb detonation), for chain reactions:
+     * center + radius (16.16). Zero radius means no blast this step. */
+    int32_t blast_x, blast_y, blast_z, blast_r;
+    /* King Bob-omb carrying/launching the player (applied by the sim). */
+    uint8_t player_carried;    /* player feet are at carry_pos this step */
+    sat_vec3_t carry_pos;
+    uint8_t player_launched;   /* player thrown with launch velocity */
+    int32_t launch_vx, launch_vy, launch_vz;
 } sm64ds_actor_hit_t;
 
 typedef struct sm64ds_actor_kind {
@@ -95,6 +103,15 @@ typedef struct sm64ds_actor_kind {
 sat_result_t sm64ds_actor_kind_init(sm64ds_actor_kind_t* kind);
 
 /* Helpers for kind behavior modules. */
+int32_t sm64ds_actor_approach(int32_t v, int32_t target, int32_t step);
+uint16_t sm64ds_actor_approach_ang(uint16_t cur, uint16_t target, int32_t step);
+int32_t sm64ds_actor_dist_xz(int32_t dx, int32_t dz);
+int32_t sm64ds_actor_dist_xyz(int32_t dx, int32_t dy, int32_t dz);
+uint16_t sm64ds_actor_random16(void);
+void sm64ds_actor_slide(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_collision_t* col,
+                        int32_t grav, int32_t terminal, int32_t step_up,
+                        int32_t min_floor, int ballistic,
+                        int* grounded_out, int* blocked_out);
 sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t* k, uint32_t i, int32_t scale);
 void sm64ds_actor_push_away(sm64ds_actor_hit_t* hit, int32_t dx, int32_t dz, int32_t dist);
 int sm64ds_actor_out_of_range(const sat_vec3_t* pos, const sat_vec3_t* feet, int32_t range);
@@ -105,6 +122,21 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
                            const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
 void sm64ds_bombhei_grab(sm64ds_actor_kind_t* k, const sm64ds_player_t* pl,
                          uint8_t grab, uint8_t throw);
+
+/* King Bob-omb (daBombking_c), Chain Chomp (daWanwan_c, behaviors 5),
+ * iron ball (daIbl_c, behavior 6): state seeding only; updates are
+ * dispatched by behavior in actor.c. */
+void sm64ds_boss_init(sm64ds_actor_kind_t* k);
+void sm64ds_wanwan_init(sm64ds_actor_kind_t* k);
+void sm64ds_ironball_init(sm64ds_actor_kind_t* k);
+
+/* Goomba (daKrb_c, capless) and Bob-omb Buddy (daRedBombhei_c, idle). */
+void sm64ds_kuribo_init(sm64ds_actor_kind_t* k);
+void sm64ds_kuribo_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
+                          const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
+void sm64ds_red_bombhei_init(sm64ds_actor_kind_t* k);
+void sm64ds_red_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
+                               const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
 
 /* Submit every placement in front of the camera. fwd/right are the camera's
  * horizontal basis. Returns the number submitted through kind->drawn.
