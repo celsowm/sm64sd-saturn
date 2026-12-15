@@ -766,14 +766,26 @@ The full behind-grab/throw/damage/defeat cycle is host-tested through
 the real sim step (`tests/host_simgrab.c`: mid-air A grab from behind in
 CHASE, then X+jump throw), and the state machine itself in
 `tests/host_enemies2.c`. An in-engine winning pad is still not recorded:
-the behind window is ~60 steps (boss turns ~2°/step, apex grabs are
-rejected by the vertical check, and THROW_BOMB interrupts chase), while
-the probe's steps-per-field ratio jitters enough (±50–100 fields over
-the intro+activate ramp, measured with boss-state memory dumps) to move
-any fixed-field grab attempt out of the window; repeated A-spam and
-lap variants were tried and the king front-grabs first every time.
-Recording the win needs a feedback pad (or a deterministic step ratio),
-not more fixed timing. Average probe time was 48.8 ms/draw before the port.
+the behind window is ~20–60 steps (boss turns ~2°/step, apex grabs are
+rejected by the vertical check, THROW_BOMB interrupts chase, and the
+king walks under a stationary jumping player so attempts bounce off his
+head), while the probe's steps-per-field ratio and sparse pad polls
+(random phase vs keyframe holds, measured with boss-state memory dumps)
+move any fixed-field grab attempt out of the window; sidestep, lap,
+oscillation and A-spam variants were tried and the king front-grabs
+first every time. One grab did succeed in-engine (southwest point,
+boss state dumps show HELD -> THROWN) but the held king immediately
+dropped via the arena-exit height branch on the slope (player below
+home-10 DS units) and bounced off the west cliff with no HP loss.
+A fetch-a-walking-bomb route (carry, throw at the king for KNOCKBACK)
+was also scouted: long camera-relative legs rotate the camera
+(strafe-hold = circular running; backward holds are stable), and the
+boss false-triggered his intro at ~240 units during the scout
+(suspected 32-bit overflow in `sm64ds_actor_dist_xyz`'s squared sum at
+long range, which also froze the player mid-route) — recorded here as
+an open anomaly to check in the distance helper. Recording the win
+needs a feedback pad or deterministic poll/step locking, not more
+fixed timing. Average probe time was 48.8 ms/draw before the port.
 
 **Verified terrace route.** `tests/bob_climb.pad` starts at the main
 entrance and completes two climbs. At field 950 Mario is grounded on the
