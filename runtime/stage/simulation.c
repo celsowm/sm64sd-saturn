@@ -58,6 +58,7 @@ void stage_simulation_step(stage_simulation_t *s,
     player->cannon_turn=(int8_t)x;
     player->cannon_pitch=(int8_t)(-z);
     player->cannon_fire=(pad->pressed&(SAT_PAD_A|SAT_PAD_B))!=0;
+    const uint32_t jumps_before=player->jumps;
     sm64ds_player_step(player,s->collision,dx,dz,jump,(pad->held&SAT_PAD_B)!=0);
     stage_pass_doors_apply(stage->pass_door_positions,stage->pass_door_yaw_degrees,
         stage->pass_door_count,player,s->collision,wall_hits_before,facing);
@@ -77,7 +78,10 @@ void stage_simulation_step(stage_simulation_t *s,
 
     if (stage->actor_count) {
         sm64ds_actor_hit_t hit={0};
-        const uint8_t grab=(pad->pressed&SAT_PAD_A)&&!jump;
+        /* Grab: an A edge that did not become a jump this step (mid-air
+         * press). Grounded A presses jump instead, as before; requiring
+         * !jump_pending made grabs depend on multi-step frames. */
+        const uint8_t grab=(pad->pressed&SAT_PAD_A)&&player->jumps==jumps_before;
         const uint8_t throw=(pad->pressed&SAT_PAD_X)&&jump;
         sm64ds_actor_system_step(stage->actors,stage->actor_count,s->collision,
                                  player,grab,throw,&hit);

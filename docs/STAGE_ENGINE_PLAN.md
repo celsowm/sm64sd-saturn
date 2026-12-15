@@ -630,11 +630,17 @@ Distances are DS units x 0.064; speeds and accelerations use the player
 port's 3/4 and 3/8 factors, frame counts double, and angle steps carry the
 1.46 factor that keeps the DS turning radius. `tests/host_bombhei.c` (run by
 `tests/test_play.py`) checks it on a flat floor. Since ported: the
-first-blast coin (spawn slots), water-surface detonation, and
-stomp/punch reactions (stomp bounces + detonates, punch detonates in the
-facing arc; the player gained a grounded-punch swing). Still open: the
-walk animation, carried-bomb water handling, and mega/invincible-char
-kill variants (no mega state in the port). Pink Bob-omb, Goomba, Chain Chomp and the iron balls
+first-blast coin (spawn slots), water-surface detonation (walking and
+carried: Behavior's check covers mState 3 too, so a carried bomb over
+water goes off in Mario's hands), and stomp/punch reactions (stomp
+bounces + detonates, punch detonates in the facing arc; the player
+gained a grounded-punch swing). Still open: the walk animation, and
+mega/invincible-char kill variants — deferred with the item systems:
+the port has no mega/star state, no cap or mushroom actors are baked,
+and Mario is the only character, so there is no mega touch to kill
+with (the shared detonate path itself is host-tested via stomp/punch;
+Goomba cap/Yoshi branches are likewise deferred in `kuribo.c`, the
+port having no enemy caps or Yoshi). Pink Bob-omb, Goomba, Chain Chomp and the iron balls
 still use estimated values.
 
 **Chain Chomp, iron ball and King Bob-omb ported (2026-12-15).** The Chain
@@ -755,9 +761,19 @@ king and stops: intro -> activate -> chase -> front grab -> carry -> throw
 (verified in the probe: Mario carried overhead, then launched down the
 mountain with launch damage). The pre-port pad (jump + stomp bounces)
 only head-bounces on the inactive king now — stomping no longer damages
-him, matching the DS; defeating him needs behind-grabs and three throws
-(logic covered by `tests/host_enemies2.c`, in-engine win pad not yet
-recorded). Average probe time was 48.8 ms/draw before the port.
+him, matching the DS; defeating him needs behind-grabs and three throws.
+The full behind-grab/throw/damage/defeat cycle is host-tested through
+the real sim step (`tests/host_simgrab.c`: mid-air A grab from behind in
+CHASE, then X+jump throw), and the state machine itself in
+`tests/host_enemies2.c`. An in-engine winning pad is still not recorded:
+the behind window is ~60 steps (boss turns ~2°/step, apex grabs are
+rejected by the vertical check, and THROW_BOMB interrupts chase), while
+the probe's steps-per-field ratio jitters enough (±50–100 fields over
+the intro+activate ramp, measured with boss-state memory dumps) to move
+any fixed-field grab attempt out of the window; repeated A-spam and
+lap variants were tried and the king front-grabs first every time.
+Recording the win needs a feedback pad (or a deterministic step ratio),
+not more fixed timing. Average probe time was 48.8 ms/draw before the port.
 
 **Verified terrace route.** `tests/bob_climb.pad` starts at the main
 entrance and completes two climbs. At field 950 Mario is grounded on the

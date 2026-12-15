@@ -161,6 +161,17 @@ int main(void) {
         if (hit.blast_r > 0) water_boom = 1;
     }
     assert(water_boom);
+
+    /* Carried over a water floor: detonates in Mario's hands (Behavior's
+     * water check covers mState 3 as well as walking bombs). */
+    setup(1, 50 * O, 50 * O);
+    mario.feet = (sat_vec3_t){50 * O, 0, 52 * O};
+    mario.held_yaw = 0;
+    sm64ds_bombhei_grab(&kind, &mario, 1, 0);
+    assert((vz[0] & 0xff) == 3);
+    memset(&hit, 0, sizeof hit);
+    sm64ds_bombhei_update(&kind, &world, &mario, &hit);
+    assert(hit.blast_r > 0 && hit.damage == 2 && st[0] == SM64DS_ACTOR_HIDDEN);
     world.water_attrs = 0;
 
     puts("bombhei ok");

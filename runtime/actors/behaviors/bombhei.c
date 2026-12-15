@@ -195,6 +195,18 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
             k->pos[i].y = mario->y + 6 * ONE;
             k->yaw_live[i] = (int16_t)pl->held_yaw;
             k->ang[i] = (uint16_t)(((int32_t)pl->held_yaw * 65536) / 360);
+            /* Behavior's water check also covers carried bombs
+             * (mState != 5): a water floor at the bomb detonates it in
+             * Mario's hands. The floor must reach the bomb body, so
+             * jumps over water do not count. */
+            int32_t fh;
+            if (sm64ds_floor(col, k->pos[i].x, k->pos[i].z,
+                             k->pos[i].y + 2 * ONE, &fh) &&
+                fh >= k->pos[i].y - (BMB_CYL_H + 6 * ONE)) {
+                const uint16_t attr = sm64ds_last_floor_attribute();
+                if (attr < 32u && (col->water_attrs & (1u << attr)))
+                    bmb_detonate(k, i, pl, hit);
+            }
         } else {
             const uint8_t variant = k->variant[i];
             const int chasing = (k->vz[i] & BMB_CHASE_BIT) != 0;
