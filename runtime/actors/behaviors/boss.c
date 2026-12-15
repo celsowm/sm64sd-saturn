@@ -1,4 +1,5 @@
 #include "actors/behaviors/behaviors.h"
+#include "ui/dialogue.h"
 
 #include <saturn/core.h>
 #include <saturn/math2d.h>
@@ -12,10 +13,13 @@
  * -> THROWN (health lost on landing) -> DAMAGED -> GETUP -> CHASE, hill
  * bounce, explosion KNOCKBACK, DEFEATED after the third landing.
  *
- * Saturn adaptations: there is no talk system and no actor spawning, so
- * the intro/home/defeat talks are short facing pauses and THROW_BOMB
+ * Saturn adaptations: there is no actor spawning, so THROW_BOMB
  * (which spawns lit Bob-ombs) is not entered; animation lengths stand in
- * for ACTIVATE (160 steps), GETUP (90) and GRAB_PLAYER (60). The arena
+ * for ACTIVATE (160 steps), GETUP (90) and GRAB_PLAYER (60). The
+ * intro/home/defeat talks show the extracted DS message (ui/dialogue.c:
+ * Mario/star-1 lines 0x96/0x94/0x9a, the DS choices for param1 0 and
+ * star 1, our only boss binary) paged by A or a 160-step page timer.
+ * The arena
  * point is the placement itself. ApproachAngle keeps the DS decel curve
  * (diff/divisor clamped to the band, maxStep near the target) with steps
  * converted like the Bob-omb port (x0.73 per 60 Hz step, timers x2).
@@ -27,7 +31,8 @@
  * mVertSpeed, tm mStateTimer in steps, vz packs the state (bits 0-4),
  * mActionStep (bits 5-6), intro-talked (bit 7) and throw-launched
  * (bit 8). While GRAB_PLAYER runs, turn holds the player's grab-time
- * feet Y in 1/64 units for the lift interpolation.
+ * feet Y in 1/64 units for the lift interpolation; while a talk state
+ * runs it holds the dialogue page instead.
  */
 #define ONE SAT_FX16_ONE
 #define DSD(u) ((int32_t)((u) * 4194))                  /* DS units -> 16.16 */
@@ -85,9 +90,7 @@ enum {
 #define BK_THROW_LAUNCH_AT 40u              /* WillHitFrame 0x14, x2 */
 #define BK_DAMAGED_STEPS 100u               /* 0x32 frames x2 */
 #define BK_KNOCK_STEPS 400u                 /* 0xc8 frames x2 */
-#define BK_INTRO_STEPS 150u                 /* talk pause (message substitute) */
-#define BK_HOME_TALK_STEPS 120u
-#define BK_DEFEAT_TALK_STEPS 90u
+#define BK_PAGE_STEPS 160u                  /* dialogue page timeout */
 
 #if defined(__ELF__)
 #define BK_WRAM_L __attribute__((section(".wram_l"), aligned(4)))
@@ -125,6 +128,22 @@ static uint16_t bk_approach_angle(uint16_t cur, uint16_t target, int divisor,
     next = (uint16_t)(cur + (diff > 0 ? 1 : -1) * (int32_t)(max_ds * 73 / 100));
     if ((int32_t)(int16_t)(target - next) * diff <= 0) return target;
     return next;
+}
+
+/* Dialogue paging for the talk states: turn holds the page, tm the
+ * page timer. Returns 1 when the last page finished (A or timeout). */
+static int bk_talk_advance(sm64ds_actor_kind_t* k, uint32_t i,
+                           const sm64ds_player_t* pl, uint16_t msg) {
+    const uint8_t pages = sm64ds_dialogue_pages(msg);
+    if (pl->talk_advance || (k->tm[i] != 0 && --k->tm[i] == 0)) {
+        if (k->turn[i] + 1 < (uint32_t)(pages ? pages : 1)) {
+            ++k->turn[i];
+            k->tm[i] = BK_PAGE_STEPS;
+            return 0;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 static int32_t bk_state(const sm64ds_actor_kind_t* k, uint32_t i) { return k->vz[i] & 0x1F; }
@@ -325,7 +344,8 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
             if (!(k->vz[i] & (1 << BK_INTRO_BIT))) {
                 if (d < BK_TALK_DIST && !pl->dead) {
                     k->vz[i] = (k->vz[i] & ~0x1F) | BK_INTRO;
-                    k->tm[i] = BK_INTRO_STEPS;
+                    k->turn[i] = 0;           /* dialogue page */
+                    k->tm[i] = BK_PAGE_STEPS;
                 }
             } else if (d < BK_ACTIVATE_DIST && mario->y > home.y - DSD(10) && !pl->dead) {
                 k->vz[i] = (k->vz[i] & ~0x1F) | BK_ACTIVATE;
@@ -338,11 +358,13 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                                                      mario->y - k->pos[i].y,
                                                      mario->z - k->pos[i].z);
             hit->player_talk = 1;           /* dialogue lock (TickIntroTalk) */
+            hit->talk_msg = 0x96;           /* Mario/star-1 intro line */
+            hit->talk_page = (uint8_t)k->turn[i];
             k->vx[i] = 0;
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x800, 0x800);
             if (d > BK_ACTIVATE_DIST) {
                 k->vz[i] = (k->vz[i] & ~0x1F) | BK_INACTIVE;
-            } else if (k->tm[i] != 0 && --k->tm[i] == 0) {
+            } else if (bk_talk_advance(k, i, pl, 0x96)) {
                 k->vz[i] = (k->vz[i] & ~0x1F) | BK_ACTIVATE | (1 << BK_INTRO_BIT);
                 k->tm[i] = BK_ACTIVATE_STEPS;
             }
@@ -440,12 +462,16 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
             break;
         }
         case BK_HOME_TALK:
-        case BK_DEFEAT_TALK:
-            /* Dialogue lock + face the player (TickHomeTalk pauses). */
+        case BK_DEFEAT_TALK: {
+            /* Dialogue lock + face the player (TickHomeTalk pauses):
+             * 0x94 ring-honor line home, 0x9a defeat line (Mario/star 1). */
+            const uint16_t msg = state == BK_HOME_TALK ? 0x94 : 0x9a;
             hit->player_talk = 1;
+            hit->talk_msg = msg;
+            hit->talk_page = (uint8_t)k->turn[i];
             k->vx[i] = 0;
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x800, 0x800);
-            if (k->tm[i] != 0 && --k->tm[i] == 0) {
+            if (bk_talk_advance(k, i, pl, msg)) {
                 if (state == BK_HOME_TALK) {
                     bk_enter_chase(k, i);
                 } else {
@@ -453,6 +479,7 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                 }
             }
             break;
+        }
         case BK_DAMAGED:
             k->vx[i] = 0;
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x500, 0x500);
@@ -599,7 +626,8 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                     } else {
                         /* Final landing: defeat talk, then defeated. */
                         k->vz[i] = (k->vz[i] & ~0x1F) | BK_DEFEAT_TALK;
-                        k->tm[i] = BK_DEFEAT_TALK_STEPS;
+                        k->turn[i] = 0;
+                        k->tm[i] = BK_PAGE_STEPS;
                         state = BK_DEFEAT_TALK;
                     }
                 }
@@ -616,7 +644,8 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
             } else if (state == BK_KNOCKBACK) {
                 if (k->hp_left == 0) {
                     k->vz[i] = (k->vz[i] & ~0x1F) | BK_DEFEAT_TALK;
-                    k->tm[i] = BK_DEFEAT_TALK_STEPS;
+                    k->turn[i] = 0;
+                    k->tm[i] = BK_PAGE_STEPS;
                     state = BK_DEFEAT_TALK;
                 } else if (k->tm[i] == 0) {
                     k->vz[i] = (k->vz[i] & ~0x1F) | BK_GETUP;
@@ -646,7 +675,8 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                     state = BK_WALK_HOME;
                 } else {
                     k->vz[i] = (k->vz[i] & ~0x1F) | BK_HOME_TALK;
-                    k->tm[i] = BK_HOME_TALK_STEPS;
+                    k->turn[i] = 0;
+                    k->tm[i] = BK_PAGE_STEPS;
                     state = BK_HOME_TALK;
                 }
             }

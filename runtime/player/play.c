@@ -27,7 +27,7 @@ void sm64ds_player_reset(sm64ds_player_t *p) {
     p->climbing=0;p->climb_cooldown=0;p->climb_top=(sat_vec3_t){0,0,0};p->climb_steps=0;
     if(!p->max_health)p->max_health=SM64DS_PLAYER_MAX_HEALTH;
     p->health=p->max_health;p->invuln=0;p->dead=0;p->death_timer=0;
-    p->grabbed=0;p->talking=0;p->cannon_turn=0;p->cannon_pitch=0;p->cannon_fire=0;
+    p->grabbed=0;p->talking=0;p->talk_advance=0;p->cannon_turn=0;p->cannon_pitch=0;p->cannon_fire=0;
     p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
     p->pounding=0;p->pound_landed=0;p->pound_input=0;
     p->punching=0;p->punch_dx=p->punch_dz=0;p->punch_input=0;

@@ -18,6 +18,8 @@ typedef struct {
     uint16_t chunks_drawn, rooms_drawn, current_room;
     uint16_t paintings_drawn, doors_drawn, toads_drawn;
     uint8_t mode, paused, floor_ok, camera_high, stars;
+    uint16_t talk_msg;         /* DS dialogue id for this frame, 0 = none */
+    uint8_t talk_page;
     uint8_t show_props, show_chunks, show_rooms;
     int16_t floor_ny_pct;
 } sm64ds_hud_frame_t;

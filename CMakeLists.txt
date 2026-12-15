@@ -146,6 +146,7 @@ if(SM64DS_BUILD_CASTLE)
     runtime/render/diagnostics/support.c runtime/render/diagnostics/pair.c
     runtime/render/diagnostics/geometric.c runtime/render/diagnostics/far.c
     runtime/ui/hud.c
+    runtime/ui/dialogue.c
     runtime/ui/pause_menu.c
     runtime/stage/transition.c runtime/stage/warps.c runtime/stage/flow.c runtime/stage/session.c runtime/stage/profile.c runtime/stage/telemetry.c runtime/stage/frame_metrics.c runtime/stage/controls.c
     runtime/stage/props.c runtime/stage/rooms.c
@@ -157,7 +158,7 @@ if(SM64DS_BUILD_CASTLE)
   # from consuming the Master stack reserve.
   set_source_files_properties(runtime/render/support_order.c PROPERTIES COMPILE_OPTIONS "-Os")
   # HUD/audio code stays size-optimized: BoB's High WRAM margin is thin.
-  set_source_files_properties(runtime/ui/hud.c runtime/stage/stage_audio.c
+  set_source_files_properties(runtime/ui/hud.c runtime/ui/dialogue.c runtime/stage/stage_audio.c
     PROPERTIES COMPILE_OPTIONS "-Os")
   set_source_files_properties(runtime/actors/behaviors/kuribo.c
     runtime/actors/behaviors/red_bombhei.c runtime/actors/behaviors/actor_math.c
@@ -399,14 +400,16 @@ if(SM64DS_BUILD_CASTLE)
     target_link_libraries(${target} PRIVATE LibSaturn::Saturn)
     libsaturn_configure_executable(${target})
     libsaturn_add_binary(${target})
-    # BoB carries the boss/chomp/iron-ball/pile/cannon ports; its High
-    # WRAM gate is 22528 instead of 32768. Measured Master stack
-    # watermark on BoB and the boss variant is 3520 B (2026-12-15), so at
-    # this gate the stack (linker reserve 16 KiB + 6 KiB) still has
-    # >1.7x the measured usage below the reserve floor.
+    # BoB carries the boss/chomp/iron-ball/pile/cannon ports and the
+    # dialogue text table; its High WRAM gate is 18432 instead of
+    # 32768. Measured Master stack watermark on BoB (buddy-talk pad)
+    # and the boss variant (boss pad) is 3552 B (2026-12-15, lowest
+    # written byte in the free region, dialogue included), so at this
+    # gate the stack (linker reserve 16 KiB + 2 KiB) still has >4.6x
+    # the measured usage below the reserve floor.
     set(_min_free_hwram 32768)
     if(target STREQUAL "sm64ds_bob" OR target STREQUAL "sm64ds_bob_boss")
-      set(_min_free_hwram 22528)
+      set(_min_free_hwram 18432)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_stage_budget.py"

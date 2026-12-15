@@ -1,4 +1,5 @@
 #include "hud.h"
+#include "dialogue.h"
 #include <saturn/color.h>
 #include <saturn/vdp1.h>
 #define ONE SAT_FX16_ONE
@@ -68,6 +69,30 @@ static void hud_draw_hp_bar(const sm64ds_player_t *player) {
         hud_draw_rect((int16_t)(x+(int16_t)i*8),y,6,5,
                       i<player->health?SAT_RGB555(8,24,6):SAT_RGB555(24,6,6));
 }
+static void draw_text(int x,int y,const char *text);
+/* Dialogue box (buddy/boss talks): five extracted DS lines per page at
+ * the bottom of the screen, A advances (sim-fed timeout also pages). */
+static void hud_draw_dialogue(uint16_t msg,uint8_t page) {
+    const uint8_t pages=sm64ds_dialogue_pages(msg);
+    if (!pages) return;
+    if (page>=pages) page=(uint8_t)(pages-1u);
+    const int16_t bx=8,by=156,bw=304,bh=62;
+    const uint16_t white=SAT_RGB555(31,31,31);
+    hud_draw_box(bx,by,bw,bh);
+    hud_draw_rect(bx,by,bw,2,white);
+    hud_draw_rect(bx,by+bh-2,bw,2,white);
+    hud_draw_rect(bx,by,2,bh,white);
+    hud_draw_rect(bx+bw-2,by,2,bh,white);
+    for (uint8_t line=0;line<SM64DS_DIALOGUE_LINES_PER_PAGE;++line) {
+        const char *src=sm64ds_dialogue_line(msg,(uint8_t)(page*SM64DS_DIALOGUE_LINES_PER_PAGE+line));
+        if (!src) break;
+        char run[40];uint8_t n=0;
+        while (src[n] && src[n]!='\n' && n<39u) {run[n]=src[n];++n;}
+        run[n]='\0';
+        draw_text(bx+10,by+8+(int)line*11,run);
+    }
+    if (page+1u<pages) draw_text(bx+bw-52,by+bh-12,"A:NEXT");
+}
 static sat_ascii_font_t hud_font __attribute__((section(".wram_l"),aligned(4)));
 static void draw_text(int x,int y,const char *text) {
     char run[44];
@@ -133,6 +158,7 @@ void sm64ds_hud_draw(const sm64ds_hud_frame_t *frame) {
     const uint32_t fps=frame->fps, avg_ms=frame->avg_ms, avg_cpu_ms=frame->avg_cpu_ms;
     const uint32_t late_delta=frame->late_delta;
     if (player->invuln && (player->invuln&8u)) hud_draw_flash(SAT_RGB555(24,0,0));
+    if (frame->talk_msg) hud_draw_dialogue(frame->talk_msg,frame->talk_page);
     if (hud_mode>=2u) return;
     hud_buf_t b;
     if (hud_mode==1u) {

@@ -53,6 +53,8 @@ void stage_simulation_step(stage_simulation_t *s,
     player->pound_input=(pad->pressed&SAT_PAD_L)!=0;
     /* Cannon aim inputs (consumed by the cannon behavior while riding). */
     player->punch_input=(pad->pressed&SAT_PAD_B)!=0;
+    /* Dialogue advance: A edge while a talk lock is active. */
+    player->talk_advance=(player->talking&&(pad->pressed&SAT_PAD_A)!=0)!=0;
     player->cannon_turn=(int8_t)x;
     player->cannon_pitch=(int8_t)(-z);
     player->cannon_fire=(pad->pressed&(SAT_PAD_A|SAT_PAD_B))!=0;
@@ -95,6 +97,7 @@ void stage_simulation_step(stage_simulation_t *s,
             player->grabbed=1;player->climbing=0;player->feet=hit.carry_pos;
         }
         player->talking = hit.player_talk != 0;
+        player->talk_advance = 0;   /* consumed this step; sim re-feeds edges */
         if (hit.bounce) { player->velocity_y=4*ONE;player->grounded=0; }
         if (hit.count) {
             sm64ds_player_hurt(player,hit.damage?hit.damage:1,

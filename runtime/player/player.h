@@ -48,6 +48,7 @@ typedef struct {
     uint8_t pound_landed;     /* pound touched down this step (actors read it) */
     uint8_t pound_input;      /* sim sets from the shoulder edge; play.c consumes */
     uint8_t talking;          /* in a buddy/boss talk: input locked (sim-driven) */
+    uint8_t talk_advance;     /* sim-fed A edge while talking; actors read it */
     int8_t cannon_turn;       /* sim-fed cannon aim yaw input (-1..1) */
     int8_t cannon_pitch;      /* sim-fed cannon aim pitch input (-1..1) */
     uint8_t cannon_fire;      /* sim-fed cannon fire edge */

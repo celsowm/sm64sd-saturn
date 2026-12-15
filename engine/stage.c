@@ -796,6 +796,8 @@ int main(void) {
                 .clip=clip,.support_pushed=hud_support_pushed,
                 .trees_drawn=hud_trees_drawn,.signs_drawn=hud_signs_drawn,
                 .mode=sm64ds_hud_mode(),
+                .talk_msg=simulation_state.hit.talk_msg,
+                .talk_page=simulation_state.hit.talk_page,
                 .paused=(uint8_t)paused,.floor_ok=shadow_stats.floor_ok,
                 .camera_high=camera_state.high,.stars=g_stars,
                 .show_props=(uint8_t)(stage_desc.props!=0),

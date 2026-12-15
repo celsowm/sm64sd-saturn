@@ -34,6 +34,8 @@ typedef struct {
     uint8_t player_launched;   /* player thrown with launch velocity */
     int32_t launch_vx, launch_vy, launch_vz;
     uint8_t player_talk;       /* buddy/boss talk active: lock player input */
+    uint16_t talk_msg;         /* DS message id to show this step, 0 = none */
+    uint8_t talk_page;         /* dialogue page (ui/dialogue.h lines/page) */
 } sm64ds_actor_hit_t;
 
 typedef struct sm64ds_actor_kind {

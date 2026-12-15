@@ -1,0 +1,7 @@
+# BoB spawn (-398,406): DOWN+LEFT heads +X toward the first Bob-omb
+# Buddy at (-381,416). The talk lock stops Mario in the cylinder and
+# the extracted 0x83 message pages (A or timeout). The press starts
+# at field 350 to clear probe boot. Verified in-engine 2026-12-15.
+0 NONE
+350 DOWN+LEFT+B
+395 NONE

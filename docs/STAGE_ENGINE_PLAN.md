@@ -666,16 +666,18 @@ front-contact grab -> carry -> throw of the player (new grabbed/thrown
 player states driven through the hit struct), player grab from behind
 into held/thrown with health lost on landing, damaged/get-up, hill
 bounce, explosion knockback (health lost on entry, detonates spawned
-bombs) and defeat after the third landing. The talk states remain
-pending a dialogue system; intro/home/defeat talks are short facing
-pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
+bombs) and defeat after the third landing. The intro/home/defeat talks
+show the extracted DS lines (0x96/0x94/0x9a, Mario/star-1) paged by A
+or a page timer; see the dialogue update below.
+`tests/host_enemies2.c` (run by `tests/test_play.py`)
 checks chain restraint and lunge, slope rolling and spawner respawn,
 boss activation, front grab/carry/throw launch and behind-grab landing
 damage, pile sinking, the pound landing latch and the escape sequence.
-BoB's High WRAM gate is 22528 B for the bob/bob_boss targets: measured
-Master stack watermark is 3520 B (2026-12-15, route and boss pads), so
-the gate still leaves the 16 KiB linker reserve plus 6 KiB (>1.7x
-measured stack usage).
+BoB's High WRAM gate is 18432 B for the bob/bob_boss targets (trimmed
+for the dialogue text table): measured Master stack watermark is
+3552 B (2026-12-15, buddy-talk and boss pads with dialogue, lowest
+written byte in the free region), so the gate still leaves the 16 KiB
+linker reserve plus 2 KiB (>4.6x measured stack usage).
 
 **Goomba and Bob-omb Buddy ported (2026-12-15).** The Goomba (`KURIBO`,
 behavior 8, `runtime/actors/behaviors/kuribo.c`) now follows the decomp's
@@ -713,10 +715,26 @@ cylinder (140-unit radius) starts its talk state; cannon-role buddies
 shutter is closed run the opening cutscene phases (message pause, lid
 rise via the CANNON_SHUTTER module, closing message) and remember
 `mCannonOpened`. King Bob-omb's intro, home (after the return-home leap)
-and defeat talks use the same lock. Dialogue text, message paging and
-camera cutscenes are omitted. CANNON is baked only where a baked buddy
-has a cannon role (JRB/CCM star 1); BoB/WF star-1 buddies are
-generic-message buddies.
+and defeat talks use the same lock. Camera cutscenes are omitted.
+CANNON is baked only where a baked buddy has a cannon role (JRB/CCM
+star 1); BoB/WF star-1 buddies are generic-message buddies.
+
+**Dialogue text (2026-12-15).** The talk pauses now render the
+extracted DS messages (`runtime/ui/dialogue.c`, from
+`msg_data_nes.bin` via the decomp's BMG decoder, rewrapped to 36
+columns; Mario lines only) in a bottom HUD box (`hud_draw_dialogue`,
+five lines per page). Behaviors publish `hit.talk_msg`/`talk_page`;
+generic buddy lines come from `ObjectMessageIDToActualMessageID` (the
+threshold/base pair table extracted from the decompressed ARM9 binary
+at 0x0208ca68: 2000->0x83, 2001->0x87, 2854->0x14e), cannon pre/post
+lines are remap(param)/remap(param)+1 (2003->0x8f/0x90,
+2850->0x14a/0x14b), the red-coin tutor uses its first-talk line 0x15b
+then 0x15c (no red-coin counter in the port), and the boss uses
+0x96/0x94/0x9a. A advances a page (sim-fed `talk_advance`); a 160-step
+page timer also advances, so no-input runs finish. Verified by host
+tests (message ids and paging in `tests/host_enemies2.c`) and probe
+screenshots (`tests/bob_buddy_talk.pad` pages 0x83 through its last
+page; `tests/bob_boss_fight.pad` shows the 0x96 intro paging).
 
 **Cannon entry/aim/shoot (2026-12-15).** Variant 2 cannons (`cannon.c`)
 run the DS load sequence: sunk wait (touch gated on the nearest linked
@@ -970,13 +988,13 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | TATEFUDA | 12 | signposts, text | (level data) | S |
 | HATENA_BLOCK | 3 | `?` block, releases an item | `d_a_obj_hatena_block.cpp` | S: no hit behaviour |
 | BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (first-blast coin, stomp/punch detonation, water detonation; colour via separate bakes) |
-| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | **P** (talk lock + cannon opening; dialogue/camera omitted) |
+| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | **P** (talk lock + extracted dialogue + cannon opening; camera omitted) |
 | KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
 | IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (paths baked; true spawners + slots) |
 | WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo wired; camera/lock omitted) |
 | PILE | 4 + stump | stump: pound to sink, releases chomp | `d_a_obj_pile.cpp` | **P** (coin/mega/circle sinks pending) |
 | WANWAN_SHUTTER | 1 (star 1) | gate for the chomp | `d_a_obj_wanwan_shutter.cpp` | **P** (visual gate; breaks in escape demo) |
-| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (talk pending dialogue) |
+| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (intro/home/defeat dialogue shown) |
 | STAR1 (STARBASE, STAR) | 2 + 1 | star spawn points | `d_a_star.cpp` | E: star collect works, the spawn-point props are S |
 | UPDOWN_LIFT | 2 | up-down lift on the climb | `d_a_obj_rotate_updown_lift.cpp` | X |
 | BOMB_SEESAW | 1 | seesaw | `d_a_obj_seesaw.cpp` | X |
