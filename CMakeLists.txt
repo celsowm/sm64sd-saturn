@@ -163,13 +163,13 @@ if(SM64DS_BUILD_CASTLE)
     runtime/actors/behaviors/red_bombhei.c runtime/actors/behaviors/actor_math.c
     runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
     runtime/actors/behaviors/boss.c runtime/actors/behaviors/bombhei.c
-    runtime/actors/behaviors/pile.c
+    runtime/actors/behaviors/pile.c runtime/actors/behaviors/cannon_shutter.c
     runtime/player/swim.c runtime/player/play.c runtime/stage/intro.c
     runtime/stage/interior.c runtime/stage/rooms.c runtime/stage/props.c
     runtime/camera/controller.c runtime/stage/simulation.c runtime/stage/transition.c
     runtime/actors/render.c runtime/actors/system.c runtime/render/background.c
     runtime/render/pose.c runtime/render/shadow.c runtime/render/sky.c
-    runtime/render/slave_chunks.c
+    runtime/render/slave_chunks.c runtime/render/painter.c runtime/world/collision.c
     PROPERTIES COMPILE_OPTIONS "-Os")
   set_source_files_properties(
     runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c
@@ -355,6 +355,9 @@ if(SM64DS_BUILD_CASTLE)
     if(EXISTS "${dir}/actor_pile.c")
       list(APPEND _src runtime/actors/behaviors/pile.c)
     endif()
+    if(EXISTS "${dir}/actor_cannon_shutter.c")
+      list(APPEND _src runtime/actors/behaviors/cannon_shutter.c)
+    endif()
     add_executable(${target} ${_src})
     target_include_directories(${target} PRIVATE runtime src "${dir}")
     set(_stage_music 0)
@@ -389,14 +392,14 @@ if(SM64DS_BUILD_CASTLE)
     target_link_libraries(${target} PRIVATE LibSaturn::Saturn)
     libsaturn_configure_executable(${target})
     libsaturn_add_binary(${target})
-    # BoB carries the boss/chomp/iron-ball/pile ports; its High WRAM gate
-    # is 24576 instead of 32768. Measured Master stack watermark on BoB
-    # and the boss variant is 3520 B (2026-12-15), so at this gate the
-    # stack (linker reserve 16 KiB + 8 KiB) still has >2x the measured
-    # usage below the reserve floor.
+    # BoB carries the boss/chomp/iron-ball/pile/cannon ports; its High
+    # WRAM gate is 22528 instead of 32768. Measured Master stack
+    # watermark on BoB and the boss variant is 3520 B (2026-12-15), so at
+    # this gate the stack (linker reserve 16 KiB + 6 KiB) still has
+    # >1.7x the measured usage below the reserve floor.
     set(_min_free_hwram 32768)
     if(target STREQUAL "sm64ds_bob" OR target STREQUAL "sm64ds_bob_boss")
-      set(_min_free_hwram 24576)
+      set(_min_free_hwram 22528)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
       COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_stage_budget.py"

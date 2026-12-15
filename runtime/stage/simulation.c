@@ -89,6 +89,7 @@ void stage_simulation_step(stage_simulation_t *s,
         if (hit.player_carried) {
             player->grabbed=1;player->climbing=0;player->feet=hit.carry_pos;
         }
+        player->talking = hit.player_talk != 0;
         if (hit.bounce) { player->velocity_y=4*ONE;player->grounded=0; }
         if (hit.count) {
             sm64ds_player_hurt(player,hit.damage?hit.damage:1,

@@ -1516,6 +1516,15 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
         actor_count = len(kinds)
         placed = actor_placements(fs, stage, {k: (ACTORS[k].source or k, ACTORS[k].only_star) for k in kinds},
                                   with_param=True, with_area=True)
+        # Cannons are only enterable once their buddy opens the shutter,
+        # and cannon entry is not implemented yet: skip the (large) cannon
+        # bake in stages whose baked buddies have no cannon role (the
+        # shutter still bakes as a visual gate). Revisit with cannon entry.
+        if 'CANNON' in kinds:
+            buddies = placed.get('RED_BOMBHEI', [])
+            if not any(len(p) > 6 and (p[6] & 0xFF) in (1, 2) for p in buddies):
+                kinds.remove('CANNON')
+                actor_count = len(kinds)
         # The Chain Chomp's stump is spawned by the chomp at its own
         # placement in the DS (not a level placement): bake it as extra
         # PILE placements appended after the level piles, so wanwan.c
@@ -1528,12 +1537,14 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
             placements = _filter_actor_params(kind, placed[kind])
             yaw_offset = spec.forward_offset
             actor_positions = []
-            for x, y, z, yaw, param, area in placements:
+            for p in placements:
+                x, y, z, yaw, param, area = p[:6]
+                rx = p[6] if len(p) > 6 else 0
                 angle = math.radians(yaw)
                 actor_positions.append((x + math.sin(angle) * yaw_offset,
                                         y + spec.lift,
                                         z + math.cos(angle) * yaw_offset,
-                                        yaw, param, area))
+                                        yaw, param, area, rx))
             src, rep = bake_actor(fs, kind.lower(), spec.bmd,
                                   actor_positions, scale=spec.scale,
                                   byte_budget=spec.byte_budget, max_size=spec.max_size,

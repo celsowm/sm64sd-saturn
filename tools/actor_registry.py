@@ -84,6 +84,13 @@ ACTORS = {
     # escape demo breaks it (wanwan.c sets it HIDDEN).
     'WANWAN_SHUTTER': ActorSpec('data/special_obj/b_wan_shutter/b_wan_shutter.bmd',
                                 scale=0.25, byte_budget=1536, one_sided=False),
+    # Behavior 11 is the daObjCannonShutter_c port (its lid rises when a
+    # buddy triggers StartOpening); CANNON itself is drawn static until
+    # the cannon-entry system exists.
+    'CANNON': ActorSpec('data/normal_obj/obj_cannon/houdai.bmd', scale=0.5,
+                        byte_budget=4096, one_sided=False),
+    'CANNON_SHUTTER': ActorSpec('data/normal_obj/obj_cannon_shutter/cannon_shutter.bmd',
+                                scale=0.25, byte_budget=1536, behavior=11, one_sided=False),
     'IRONBALL': ActorSpec('data/enemy/choropu/rock.bmd', scale=1.5, byte_budget=1024,
                           behavior=6, speed=1.5, range_=200.0, radius=10.0, one_sided=False,
                           spare=6),

@@ -22,6 +22,9 @@ void sm64ds_red_bombhei_update(sm64ds_actor_kind_t *, const sm64ds_collision_t *
                                const sm64ds_player_t *, sm64ds_actor_hit_t *);
 void sm64ds_boss_init(sm64ds_actor_kind_t *);
 void sm64ds_pile_init(sm64ds_actor_kind_t *);
+void sm64ds_cannon_shutter_init(sm64ds_actor_kind_t *);
+void sm64ds_cannon_shutter_update(sm64ds_actor_kind_t *, const sm64ds_collision_t *,
+                                  const sm64ds_player_t *, sm64ds_actor_hit_t *);
 void sm64ds_pile_update(sm64ds_actor_kind_t *, const sm64ds_collision_t *,
                         const sm64ds_player_t *, sm64ds_actor_hit_t *);
 void sm64ds_wanwan_init(sm64ds_actor_kind_t *);

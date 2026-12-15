@@ -62,6 +62,88 @@ static uint8_t coin_st[4];
 static uint16_t coin_tm[4];
 static sat_mat4_t coin_worlds[4];
 
+/* Cannon shutter stub kind for the buddy cannon-opening test. */
+sm64ds_actor_kind_t actor_kind_cannon_shutter;
+static sat_vec3_t cs_pos[1];
+static uint8_t cs_st[1], cs_variant[1];
+static uint16_t cs_tm[1];
+static int32_t cs_vz[1];
+static sat_mat4_t cs_worlds[1];
+
+/* ---- Bob-omb Buddy (states 0 idle 1 talk 2 cannon; variant from the
+ *      baked X-angle byte: 1 pan / 2 cut / 3 red-coin / other generic) ---- */
+static void red_tests(void) {
+    sm64ds_actor_hit_t hit;
+    sm64ds_player_t mario = {.feet = {50 * O, 0, 55 * O}};
+    static uint8_t rvariant[1];
+    sm64ds_actor_kind_t* sh = &actor_kind_cannon_shutter;
+
+    memset(sh, 0, sizeof *sh);
+    sh->count = 1; sh->acap = 1; sh->live = 1;
+    sh->pos = cs_pos; sh->st = cs_st; sh->tm = cs_tm; sh->vz = cs_vz;
+    sh->variant = cs_variant; sh->worlds = cs_worlds;
+    cs_pos[0] = (sat_vec3_t){90 * O, 0, 50 * O};
+    cs_variant[0] = 1; cs_st[0] = SM64DS_ACTOR_IDLE; cs_vz[0] = 0;
+
+    /* Cannon buddy: touch -> talk (locked) -> cannon -> shutter opens. */
+    setup_common(50 * O, 0, 50 * O);
+    kind.variant = rvariant; rvariant[0] = 1; turn[0] = 2003;
+    sm64ds_red_bombhei_init(&kind);
+    memset(&hit, 0, sizeof hit);
+    sm64ds_red_bombhei_update(&kind, &world, &mario, &hit);
+    assert((vz[0] & 3) == 1);                            /* TALK */
+    int saw_talk_lock = 0, saw_cannon = 0, done = 0;
+    for (int s = 0; s < 700 && !done; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_red_bombhei_update(&kind, &world, &mario, &hit);
+        sm64ds_cannon_shutter_update(sh, &world, &mario, &hit);
+        mario.talking = hit.player_talk;
+        if ((vz[0] & 3) == 1 && hit.player_talk) saw_talk_lock = 1;
+        if ((vz[0] & 3) == 2) saw_cannon = 1;
+        if ((vz[0] & 3) == 0) done = 1;
+    }
+    assert(saw_talk_lock && saw_cannon && done);
+    assert((vz[0] & 0x10) != 0);                        /* mCannonOpened */
+    assert((cs_vz[0] & 0xFF) == 2);                     /* shutter open */
+    assert(cs_pos[0].y > 20 * O);                       /* lid risen */
+
+    /* Second talk: plain message pause, shutter stays open. */
+    mario.talking = 0;
+    int saw_cannon2 = 0, idle2 = 0;
+    for (int s = 0; s < 400 && !idle2; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_red_bombhei_update(&kind, &world, &mario, &hit);
+        mario.talking = hit.player_talk;
+        if ((vz[0] & 3) == 2) saw_cannon2 = 1;
+        if (s > 5 && (vz[0] & 3) == 0) idle2 = 1;
+    }
+    assert(idle2 && !saw_cannon2 && (cs_vz[0] & 0xFF) == 2);
+
+    /* Red-coin tutor: plain talk pause, no cannon. */
+    setup_common(50 * O, 0, 50 * O);
+    kind.variant = rvariant; rvariant[0] = 3; turn[0] = 65535;
+    sm64ds_red_bombhei_init(&kind);
+    mario.talking = 0;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_red_bombhei_update(&kind, &world, &mario, &hit);
+    assert((vz[0] & 3) == 1);
+    int idle3 = 0;
+    for (int s = 0; s < 300 && !idle3; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_red_bombhei_update(&kind, &world, &mario, &hit);
+        mario.talking = hit.player_talk;
+        if ((vz[0] & 3) == 0) idle3 = 1;
+    }
+    assert(idle3);
+
+    /* Luigi-only buddy never appears for Mario. */
+    setup_common(50 * O, 0, 50 * O);
+    kind.variant = rvariant; rvariant[0] = 0; turn[0] = 0xB27;
+    sm64ds_red_bombhei_init(&kind);
+    assert(st[0] == SM64DS_ACTOR_HIDDEN);
+    sh->count = 0;
+}
+
 /* Stump/shutter stub kinds the wanwan port looks up weakly. The stump
  * sits at pile index count-wanwan.count+i = 1 (after one level pile). */
 sm64ds_actor_kind_t actor_kind_pile;
@@ -344,15 +426,15 @@ static void boss_tests(void) {
      * starts 17 units ahead: inside the 300-unit (19.2) intro trigger,
      * outside the 15.8 grab-contact range so CHASE is sampled cleanly. */
     mario.feet = (sat_vec3_t){52 * O, 0, 52 * O};
-    int saw_intro = 0, saw_activate = 0, saw_chase = 0;
+    int saw_intro = 0, saw_activate = 0, saw_chase = 0, saw_intro_lock = 0;
     for (int s = 0; s < 500; ++s) {
         boss_step(&mario, &hit);
         const int32_t st = vz[0] & 0x1F;
-        if (st == 1) saw_intro = 1;
+        if (st == 1) { saw_intro = 1; if (hit.player_talk) saw_intro_lock = 1; }
         if (st == 2) saw_activate = 1;
         if (st == 3) { saw_chase = 1; break; }
     }
-    assert(saw_intro && saw_activate && saw_chase);
+    assert(saw_intro && saw_intro_lock && saw_activate && saw_chase);
     const double dx0 = (pos[0].x - 52 * O) / 65536.0, dz0 = (pos[0].z - 52 * O) / 65536.0;
     const double d0 = sqrt(dx0 * dx0 + dz0 * dz0);
     for (int s = 0; s < 60; ++s) boss_step(&mario, &hit);
@@ -464,6 +546,36 @@ static void boss_tests(void) {
         bk->count = 0; bk->live = 0; ck->count = 0; ck->live = 0;
     }
 
+    /* Home talk: ReturnHome landing near the arena talks, then chases. */
+    boss_setup(40 * O, 40 * O);
+    vz[0] = 7 | (1 << 5);                               /* RETURN_HOME, ballistic phase */
+    vx[0] = 0; vy[0] = -100000;
+    pos[0] = (sat_vec3_t){40 * O, 4 * O, 44 * O};
+    mario.feet = (sat_vec3_t){40 * O, 0, 50 * O};
+    int saw_home_talk = 0, saw_chase2 = 0, lock2 = 0;
+    for (int s = 0; s < 400 && !saw_chase2; ++s) {
+        boss_step(&mario, &hit);
+        if ((vz[0] & 0x1F) == 17) { saw_home_talk = 1; if (hit.player_talk) lock2 = 1; }
+        if ((vz[0] & 0x1F) == 3) saw_chase2 = 1;
+    }
+    assert(saw_home_talk && lock2 && saw_chase2);
+
+    /* Defeat talk: final thrown landing talks before defeat lands. */
+    boss_setup(40 * O, 40 * O);
+    kind.hp_left = 1;
+    vz[0] = 5;                                          /* THROWN */
+    vx[0] = 61440; vy[0] = -100000;
+    pos[0] = (sat_vec3_t){40 * O, 4 * O, 40 * O};
+    mario.feet = (sat_vec3_t){40 * O, 0, 60 * O};
+    int saw_defeat_talk = 0;
+    for (int s = 0; s < 300 && !saw_defeat_talk; ++s) {
+        boss_step(&mario, &hit);
+        if ((vz[0] & 0x1F) == 18) saw_defeat_talk = 1;
+    }
+    assert(saw_defeat_talk && !kind.defeated);
+    for (int s = 0; s < 200 && !kind.defeated; ++s) boss_step(&mario, &hit);
+    assert(kind.defeated && st[0] == SM64DS_ACTOR_DEAD);
+
     /* Arena exit: player teleports far -> WALK_HOME. */
     boss_setup(40 * O, 40 * O);
     vz[0] = 3; vx[0] = 15360;
@@ -478,6 +590,7 @@ int main(void) {
     use_world(flat_prisms);
     pile_tests();
     pound_tests();
+    red_tests();
     wanwan_tests();
     ironball_tests();
     boss_tests();

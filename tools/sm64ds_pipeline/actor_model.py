@@ -106,7 +106,9 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
              ',.init=sm64ds_ironball_init'
              if behavior == 6 else
              ',.init=sm64ds_pile_init,.update=sm64ds_pile_update'
-             if behavior == 10 else '')
+             if behavior == 10 else
+             ',.init=sm64ds_cannon_shutter_init,.update=sm64ds_cannon_shutter_update'
+             if behavior == 11 else '')
     c = [f'/* Generated actor kind {name} from {bmd_path}. Private ROM data. */',
          '#include "actors/actor.h"', unlock_decl,
          f'static const sat_vec3_t {name}_vertices[]={{', ',\n'.join(_vec(v) for v in verts), '};',
@@ -146,17 +148,18 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
                        _rows([first | (count << 16) for first, count in defs]), '};']
         path_init = (f'.path_defs={name}_path_defs,.path_nodes={name}_path_nodes,'
                      f'.path_count={len(defs)},')
-    # Iron balls keep their full spawn param in turn[] at bake time
-    # (kind/path/spawner nibbles exceed what variant's param&7 retains);
-    # the runtime init repacks it from there.
+    # Iron balls (6) and buddies (9) keep their full spawn param in
+    # turn[] at bake time (kind/path/spawner nibbles and character
+    # params exceed what variant's param&7 retains); the runtime init
+    # repacks it from there.
     turn_decl = (f'{name}_turn[{cap}]={{'
                  + ','.join(str(p[4] if len(p) > 4 else 0) for p in placements) + '};'
-                 if behavior == 6
+                 if behavior in (6, 9)
                  else f'{name}_turn[{cap}];')
     c += path_arrays
     c += [f'static const sat_vec3_t {name}_positions[]={{', ',\n'.join(_vec(p[:3]) for p in placements), '};',
           f'static const int16_t {name}_yaw[]={{', _rows([p[3] for p in placements]), '};',
-          f'static const uint8_t {name}_variant[]={{', _rows([(p[4] & 7) if len(p) > 4 else 0 for p in placements]), '};',
+          f'static const uint8_t {name}_variant[]={{', _rows([((p[6] & 0xFF) if behavior == 9 and len(p) > 6 else (p[4] & 7)) if len(p) > 4 else 0 for p in placements]), '};',
           f'static const uint8_t {name}_area[]={{', _rows([p[5] if len(p) > 5 else 255 for p in placements]), '};',
           f'static sat_vec3_t {name}_v[{V}],{name}_w[{V}];',
           f'static uint16_t {name}_idx[{F * 4}],{name}_fm[{F}];',

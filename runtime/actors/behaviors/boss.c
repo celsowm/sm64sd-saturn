@@ -39,7 +39,7 @@ enum {
     BK_HELD, BK_THROWN, BK_BOUNCE_HILL, BK_RETURN_HOME,
     BK_DAMAGED, BK_KNOCKBACK, BK_GETUP,
     BK_GRAB_PLAYER, BK_CARRY_PLAYER, BK_THROW_PLAYER,
-    BK_WALK_HOME, BK_DEFEATED, BK_THROW_BOMB
+    BK_WALK_HOME, BK_DEFEATED, BK_THROW_BOMB, BK_HOME_TALK, BK_DEFEAT_TALK
 };
 /* Bob-omb state packing mirrored from behaviors/bombhei.c. */
 #define BK_BMB_THROWN 4
@@ -85,7 +85,9 @@ enum {
 #define BK_THROW_LAUNCH_AT 40u              /* WillHitFrame 0x14, x2 */
 #define BK_DAMAGED_STEPS 100u               /* 0x32 frames x2 */
 #define BK_KNOCK_STEPS 400u                 /* 0xc8 frames x2 */
-#define BK_INTRO_STEPS 120u                 /* talk pause substitute */
+#define BK_INTRO_STEPS 150u                 /* talk pause (message substitute) */
+#define BK_HOME_TALK_STEPS 120u
+#define BK_DEFEAT_TALK_STEPS 90u
 
 #if defined(__ELF__)
 #define BK_WRAM_L __attribute__((section(".wram_l"), aligned(4)))
@@ -286,7 +288,8 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
          * during grab/carry/throw it also launches the held player. */
         if (hit->blast_r > 0 && state != BK_HELD && state != BK_THROWN &&
             state != BK_BOUNCE_HILL && state != BK_DAMAGED && state != BK_GETUP &&
-            state != BK_KNOCKBACK && state != BK_DEFEATED && state != BK_RETURN_HOME) {
+            state != BK_KNOCKBACK && state != BK_DEFEATED && state != BK_RETURN_HOME &&
+            state != BK_HOME_TALK && state != BK_DEFEAT_TALK) {
             const int32_t dx = k->pos[i].x - hit->blast_x;
             const int32_t dy = k->pos[i].y - hit->blast_y;
             const int32_t dz = k->pos[i].z - hit->blast_z;
@@ -334,6 +337,7 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
             const int32_t d = sm64ds_actor_dist_xyz(mario->x - k->pos[i].x,
                                                      mario->y - k->pos[i].y,
                                                      mario->z - k->pos[i].z);
+            hit->player_talk = 1;           /* dialogue lock (TickIntroTalk) */
             k->vx[i] = 0;
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x800, 0x800);
             if (d > BK_ACTIVATE_DIST) {
@@ -435,6 +439,20 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
             }
             break;
         }
+        case BK_HOME_TALK:
+        case BK_DEFEAT_TALK:
+            /* Dialogue lock + face the player (TickHomeTalk pauses). */
+            hit->player_talk = 1;
+            k->vx[i] = 0;
+            k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x800, 0x800);
+            if (k->tm[i] != 0 && --k->tm[i] == 0) {
+                if (state == BK_HOME_TALK) {
+                    bk_enter_chase(k, i);
+                } else {
+                    bk_enter_defeated(k, i, hit);
+                }
+            }
+            break;
         case BK_DAMAGED:
             k->vx[i] = 0;
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 1, 0x500, 0x500);
@@ -579,8 +597,10 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                         k->tm[i] = BK_DAMAGED_STEPS;
                         state = BK_DAMAGED;
                     } else {
-                        bk_enter_defeated(k, i, hit);
-                        state = BK_DEFEATED;
+                        /* Final landing: defeat talk, then defeated. */
+                        k->vz[i] = (k->vz[i] & ~0x1F) | BK_DEFEAT_TALK;
+                        k->tm[i] = BK_DEFEAT_TALK_STEPS;
+                        state = BK_DEFEAT_TALK;
                     }
                 }
             } else if (state == BK_BOUNCE_HILL) {
@@ -595,8 +615,9 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                 }
             } else if (state == BK_KNOCKBACK) {
                 if (k->hp_left == 0) {
-                    bk_enter_defeated(k, i, hit);
-                    state = BK_DEFEATED;
+                    k->vz[i] = (k->vz[i] & ~0x1F) | BK_DEFEAT_TALK;
+                    k->tm[i] = BK_DEFEAT_TALK_STEPS;
+                    state = BK_DEFEAT_TALK;
                 } else if (k->tm[i] == 0) {
                     k->vz[i] = (k->vz[i] & ~0x1F) | BK_GETUP;
                     k->tm[i] = BK_GETUP_STEPS;
@@ -615,10 +636,19 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                     k->vx[i] = BK_KNOCK_HOP_HORZ;
                 }
             } else if (state == BK_RETURN_HOME && bk_action(k, i) == 1) {
+                /* Landed: arena exit walks home; otherwise the home talk
+                 * (TickReturnHome's message + HomeTalk), then chase. */
                 k->vx[i] = k->vy[i] = 0;
-                bk_set_action(k, i, 2);
-                bk_enter_walk_home(k, i);
-                state = BK_WALK_HOME;
+                if (sm64ds_actor_dist_xyz(mario->x - home.x, mario->y - home.y,
+                                          mario->z - home.z) > BK_ARENA_R ||
+                    mario->y < home.y - DSD(100)) {
+                    bk_enter_walk_home(k, i);
+                    state = BK_WALK_HOME;
+                } else {
+                    k->vz[i] = (k->vz[i] & ~0x1F) | BK_HOME_TALK;
+                    k->tm[i] = BK_HOME_TALK_STEPS;
+                    state = BK_HOME_TALK;
+                }
             }
         }
         /* Player contact. Stomp bounce is generic (the player bounces off

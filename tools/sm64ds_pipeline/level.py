@@ -202,7 +202,9 @@ def actor_placements(fs: Filesystem, stage: str, wanted, star: int | None = 1,
     (types 1/6/7 or the stage-exit volume) from category 9.
     a plain iterable of names means (name, 0). With `with_param` each tuple
     gains the object's 16-bit param word (0 for category-5 records). With
-    `with_area`, it also gains the level area index (255 for level-global lists)."""
+    `with_area`, it also gains the level area index (255 for level-global
+    lists) and the record's raw X-rotation word at index 6 (the DS buddy
+    variant lives in its low byte; 0 for category 5/9 records)."""
     from .actors import actor_names, obj_to_actor_table
     from .level_objects import DS_TO_SATURN_SCALE as k
     table, names = obj_to_actor_table(fs), actor_names()
@@ -220,16 +222,19 @@ def actor_placements(fs: Filesystem, stage: str, wanted, star: int | None = 1,
                     oid, (x, y, z), yaw, param = rec[0] & 0x1FF, rec[1:4], 0, 0
                     name = names.get(table[oid]) if oid < len(table) else None
                     placement_area=255 if area is None else area
+                    rx=0
                 elif lst.category == 9:
                     x,y,z,ry,p1,param=rec
                     yaw=round(ry*360/65536)%360
                     name='LEVEL_DOOR' if param in (1,6,7) or z*k < -300.0 else None
                     placement_area=(p1>>12)&0xF
+                    rx=0
                 else:
                     oid, (x, y, z), yaw, param = (rec[0], rec[1:4],
                                                   round(rec[5] * 360 / 65536) % 360, rec[7])
                     name = names.get(table[oid]) if oid < len(table) else None
                     placement_area=255 if area is None else area
+                    rx=rec[4]
                 for key, (actor, only) in spec.items():
                     if only is None:
                         star_matches=True
@@ -242,7 +247,7 @@ def actor_placements(fs: Filesystem, stage: str, wanted, star: int | None = 1,
                         if with_param:
                             placement+=(param,)
                         if with_area:
-                            placement+=(placement_area,)
+                            placement+=(placement_area, rx)
                         out[key].append(placement)
     return out
 

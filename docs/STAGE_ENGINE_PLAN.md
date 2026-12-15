@@ -669,10 +669,10 @@ pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
 checks chain restraint and lunge, slope rolling and spawner respawn,
 boss activation, front grab/carry/throw launch and behind-grab landing
 damage, pile sinking, the pound landing latch and the escape sequence.
-BoB's High WRAM gate is 24576 B for the bob/bob_boss targets: measured
+BoB's High WRAM gate is 22528 B for the bob/bob_boss targets: measured
 Master stack watermark is 3520 B (2026-12-15, route and boss pads), so
-the gate still leaves the 16 KiB linker reserve plus 8 KiB (>2x measured
-stack usage).
+the gate still leaves the 16 KiB linker reserve plus 6 KiB (>1.7x
+measured stack usage).
 
 **Goomba and Bob-omb Buddy ported (2026-12-15).** The Goomba (`KURIBO`,
 behavior 8, `runtime/actors/behaviors/kuribo.c`) now follows the decomp's
@@ -694,12 +694,26 @@ Bob-omb Buddy (`RED_BOMBHEI`, behavior 9,
 `runtime/actors/behaviors/red_bombhei.c`) is no longer an exploding chaser:
 it stands still and turns to face a player within 300 units, per
 `daRedBombhei_c` idle. Its talk state and the cannon-opening cutscene wait
-on a talk system and the CANNON/CANNON_SHUTTER objects. Both ports share
+on a talk system (since ported as input-locked pauses, with the
+CANNON_SHUTTER lid rising on opening; see the 2026-12-15 talk update
+below). Both ports share
 approach/distance/RNG helpers (`behaviors/actor_math.c`); the generic
 estimated chaser is deleted. `tests/host_kuribo.c` (run by
 `tests/test_play.py`) checks wander, chase hop, stomp, side-touch hop,
 ledge turn, far reset and buddy facing on a flat floor. Chain Chomp and
 the iron balls still use estimated values.
+
+**Talk system (2026-12-15).** Talks are input-locked pauses driven
+through `hit.player_talk` (player.h `talking`): touching a buddy's talk
+cylinder (140-unit radius) starts its talk state; cannon-role buddies
+(variant from the placement X-angle byte, now baked) whose linked
+shutter is closed run the opening cutscene phases (message pause, lid
+rise via the CANNON_SHUTTER module, closing message) and remember
+`mCannonOpened`. King Bob-omb's intro, home (after the return-home leap)
+and defeat talks use the same lock. Dialogue text, message paging and
+camera cutscenes are omitted; cannon entry/aiming is the next system.
+CANNON is baked only where a baked buddy has a cannon role (JRB/CCM
+star 1); BoB/WF star-1 buddies are generic-message buddies.
 
 **Verified boss route (updated 2026-12-15).** `tests/bob_boss_fight.pad`
 starts from the summit test spawn at (150, 268, −345), walks west into the
@@ -940,7 +954,7 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | TATEFUDA | 12 | signposts, text | (level data) | S |
 | HATENA_BLOCK | 3 | `?` block, releases an item | `d_a_obj_hatena_block.cpp` | S: no hit behaviour |
 | BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (first-blast coin via spawn slots; colour, stomp flags, water still open) |
-| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | S+: idle facing ported; talk/cannon pending |
+| RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | **P** (talk lock + cannon opening; dialogue/camera omitted) |
 | KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
 | IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (paths baked; true spawners + slots) |
 | WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo wired; camera/lock omitted) |
@@ -954,8 +968,8 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | HANSWITCH | 1 | switch that opens a door | `d_a_obj_switch.cpp` | X |
 | SWITCHDOOR | 2 | door opened by the switch | `d_a_obj_b_swdoor.cpp` | X |
 | PILE | 4 | pile (climb obstacle) | `d_a_obj_pile.cpp` | X |
-| CANNON | 6 + 2 | cannon, shortcut to the summit | `d_a_cnn.cpp` | X |
-| CANNON_SHUTTER | 6 | cannon lid | `d_a_obj_cannon_shutter.cpp` | X |
+| CANNON | 6 + 2 | cannon, shortcut to the summit | `d_a_cnn.cpp` | S: baked/drawn where a cannon buddy is baked (JRB/CCM); entry pending |
+| CANNON_SHUTTER | 6 | cannon lid | `d_a_obj_cannon_shutter.cpp` | **P** (lid rises on buddy opening) |
 | WATERBOMB | 2 (star 1) | water bomb | `d_a_wbm.cpp` | X |
 | ONEUPKINOKO | 12 | 1-up mushroom | `d_a_1up.cpp` | X |
 | HEART | 1 | healing heart | `d_a_obj_heart.cpp` | X |

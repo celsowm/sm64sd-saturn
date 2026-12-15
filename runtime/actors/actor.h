@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7, SM64DS_ACTOR_KURIBO = 8, SM64DS_ACTOR_RED_BOMBHEI = 9, SM64DS_ACTOR_PILE = 10 };
+enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7, SM64DS_ACTOR_KURIBO = 8, SM64DS_ACTOR_RED_BOMBHEI = 9, SM64DS_ACTOR_PILE = 10, SM64DS_ACTOR_CANNON_SHUTTER = 11 };
 enum { SM64DS_ACTOR_IDLE = 0, SM64DS_ACTOR_CHASING = 1, SM64DS_ACTOR_DEAD = 2, SM64DS_ACTOR_FUSE = 3, SM64DS_ACTOR_STUNNED = 4, SM64DS_ACTOR_HIDDEN = 5, SM64DS_ACTOR_HELD = 6, SM64DS_ACTOR_FLYING = 7 };
 
 /* Result of one update: how many actors hit the player, the summed push
@@ -33,6 +33,7 @@ typedef struct {
     sat_vec3_t carry_pos;
     uint8_t player_launched;   /* player thrown with launch velocity */
     int32_t launch_vx, launch_vy, launch_vz;
+    uint8_t player_talk;       /* buddy/boss talk active: lock player input */
 } sm64ds_actor_hit_t;
 
 typedef struct sm64ds_actor_kind {
@@ -144,6 +145,9 @@ void sm64ds_bombhei_grab(sm64ds_actor_kind_t* k, const sm64ds_player_t* pl,
  * dispatched by behavior in actor.c. */
 void sm64ds_boss_init(sm64ds_actor_kind_t* k);
 void sm64ds_pile_init(sm64ds_actor_kind_t* k);
+void sm64ds_cannon_shutter_init(sm64ds_actor_kind_t* k);
+void sm64ds_cannon_shutter_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
+                                  const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
 void sm64ds_pile_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
                         const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
 void sm64ds_wanwan_init(sm64ds_actor_kind_t* k);

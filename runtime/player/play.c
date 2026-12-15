@@ -26,7 +26,7 @@ void sm64ds_player_reset(sm64ds_player_t *p) {
     p->climbing=0;p->climb_cooldown=0;p->climb_top=(sat_vec3_t){0,0,0};p->climb_steps=0;
     if(!p->max_health)p->max_health=SM64DS_PLAYER_MAX_HEALTH;
     p->health=p->max_health;p->invuln=0;p->dead=0;p->death_timer=0;
-    p->grabbed=0;p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
+    p->grabbed=0;p->talking=0;p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
     p->pounding=0;p->pound_landed=0;p->pound_input=0;
     p->held_yaw=0;
     ++p->resets;
@@ -68,6 +68,7 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
     const uint8_t pound_req=p->pound_input;
     p->pound_input=0;
     if(p->grabbed) return;   /* King Bob-omb carry: the sim sets feet */
+    if(p->talking) return;   /* buddy/boss talk: input locked by the sim */
     if(p->thrown) {
         /* Launched by the king: ballistic at the launch velocity with the
          * normal gravity, no input, until a floor is met. */
