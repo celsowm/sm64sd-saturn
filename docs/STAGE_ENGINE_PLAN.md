@@ -640,7 +640,11 @@ Chomp (`WANWAN`, `runtime/actors/behaviors/wanwan.c`) now follows
 lunge at full extension, RestrictToChain every step, front-90° contact
 damage 3, and BOMB_DAMAGE from Bob-omb blasts (the port publishes
 `hit.blast_*`). The escape-demo cutscene and giant-damage entry wait on
-the stump/fence bake and player attack flags. The iron ball
+the stump/fence bake and player attack flags. The stump and fence are now baked (PILE kind with the
+chomp's stump appended from the WANWAN placements, WANWAN_SHUTTER), the
+player gained an airborne shoulder-press ground pound, and three pounds
+sink the stump into the escape demo (fence breaks at the phase break).
+The iron ball
 (`IRONBALL`, `runtime/actors/behaviors/ironball.c`) follows `daIbl_c`
 kind physics: slope acceleration by floor-normal multiples, flat/path
 speed caps, slope-follow vertical speed, roll-off touchdown bounce and
@@ -661,9 +665,11 @@ pending a spawn system and dialogue; intro/home/defeat talks are short
 facing pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
 checks chain restraint and lunge, slope rolling and spawner respawn,
 boss activation, front grab/carry/throw launch and behind-grab landing
-damage. BoB's High WRAM gate is 28672 B for the bob/bob_boss targets:
-measured Master stack watermark is 3520 B (2026-12-15, route and boss
-pads), leaving >12 KiB of stack room above the 16 KiB linker reserve.
+damage, pile sinking, the pound landing latch and the escape sequence.
+BoB's High WRAM gate is 24576 B for the bob/bob_boss targets: measured
+Master stack watermark is 3520 B (2026-12-15, route and boss pads), so
+the gate still leaves the 16 KiB linker reserve plus 8 KiB (>2x measured
+stack usage).
 
 **Goomba and Bob-omb Buddy ported (2026-12-15).** The Goomba (`KURIBO`,
 behavior 8, `runtime/actors/behaviors/kuribo.c`) now follows the decomp's
@@ -934,8 +940,9 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | S+: idle facing ported; talk/cannon pending |
 | KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
 | IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (path-node following pending bake; spawner-as-ball) |
-| WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo pending stump/fence) |
-| WANWAN_SHUTTER | 1 (star 1) | gate for the chomp | `d_a_obj_wanwan_shutter.cpp` | X |
+| WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo wired; camera/lock omitted) |
+| PILE | 4 + stump | stump: pound to sink, releases chomp | `d_a_obj_pile.cpp` | **P** (coin/mega/circle sinks pending) |
+| WANWAN_SHUTTER | 1 (star 1) | gate for the chomp | `d_a_obj_wanwan_shutter.cpp` | **P** (visual gate; breaks in escape demo) |
 | BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (throw-bomb/talk pending spawn + dialogue) |
 | STAR1 (STARBASE, STAR) | 2 + 1 | star spawn points | `d_a_star.cpp` | E: star collect works, the spawn-point props are S |
 | UPDOWN_LIFT | 2 | up-down lift on the climb | `d_a_obj_rotate_updown_lift.cpp` | X |
@@ -963,7 +970,7 @@ health. Order:
 1. Moving platforms and blockers: UPDOWN_LIFT, BOMB_SEESAW, BLOCK_L, PILE,
    HANSWITCH + SWITCHDOOR.
 2. Cannon and lid (`CANNON`, `CANNON_SHUTTER`).
-3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers. (2026-12-15: all ported except the WANWAN shutter and the cannon/talk systems behind RED_BOMBHEI and BOMBKING throw-bomb; Bob-omb leftovers open.)
+3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers. (2026-12-15: all ported incl. shutter/stump escape; remaining: cannon/talk systems behind RED_BOMBHEI and BOMBKING throw-bomb, path-node bake for IRONBALL, Bob-omb leftovers.)
 4. Items: ONEUPKINOKO, HEART, HATENA_BLOCK, coin drop.
 5. Decorative: YAJIRUSI, WATERBOMB.
 

@@ -73,6 +73,16 @@ ACTORS = {
     # procedurally (small spheres along a quadratic from post to head).
     'WANWAN': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.2, byte_budget=4096,
                         behavior=5, speed=1.2, range_=90.0, radius=12.0, one_sided=False),
+    # Behavior 10 is the daObjPile_c port (behaviors/pile.c). Level PILE
+    # placements are the generic coin piles; the bake appends the Chain
+    # Chomp's spawn-time stump (derived from WANWAN placements) after
+    # them, and wanwan.c reads its steps-left from there.
+    'PILE': ActorSpec('data/normal_obj/obj_pile/pile.bmd', behavior=10,
+                      byte_budget=1536, max_size=16),
+    # The chomp's fence gate (daObjWanwanShutter_c): drawn until the
+    # escape demo breaks it (wanwan.c sets it HIDDEN).
+    'WANWAN_SHUTTER': ActorSpec('data/special_obj/b_wan_shutter/b_wan_shutter.bmd',
+                                scale=0.25, byte_budget=4096, one_sided=False),
     'IRONBALL': ActorSpec('data/enemy/choropu/rock.bmd', scale=1.5, byte_budget=2048,
                           behavior=6, speed=1.5, range_=200.0, radius=10.0, one_sided=False),
 }

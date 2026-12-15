@@ -1,5 +1,7 @@
 #include "actors/behaviors/behaviors.h"
 
+#include <stddef.h>
+
 #include <saturn/core.h>
 #include <saturn/math2d.h>
 #include <saturn/model3d.h>
@@ -11,14 +13,18 @@
  * ESCAPE_DEMO fence-break cutscene. RestrictToChain caps the head to
  * chainExtension*7 + 200 DS units of the spawn point every step.
  *
- * Saturn adaptations: the stump/pile and fence shutter actors are not
- * baked, so TryStartReleaseCutscene (stump mStepsLeft) never fires yet and
- * ESCAPE_DEMO is entered only structurally; the mesh collision of
- * UpdatePos is the floor/wall probe used by the other behavior ports, with
- * the DS rest plane (spawn Y + 200 units) as the minimum floor. The head
- * contact cylinder hurts for 3 in the front 90 degrees (HandleCylinderHit)
- * and is skipped in ESCAPE_DEMO/BOMB_DAMAGE. Explosion damage arrives
- * through hit.blast_* from the Bob-omb port, as the DS explosion flag does.
+ * Saturn adaptations: the stump is baked as its own kind
+ * (WANWAN_STUMP, derived from the WANWAN placements, sunk by ground
+ * pounds via pile.c) and the fence as WANWAN_SHUTTER; the release starts
+ * when the stump's steps run out (TryStartReleaseCutscene), hides the
+ * fence at the break phase, and plays a simplified escape (hops toward
+ * the fence, then gone) without the DS camera cutscene or player lock.
+ * The mesh collision of UpdatePos is the floor/wall probe used by the
+ * other behavior ports, with the DS rest plane (spawn Y + 200 units) as
+ * the minimum floor. The head contact cylinder hurts for 3 in the front
+ * 90 degrees (HandleCylinderHit) and is skipped in ESCAPE_DEMO/
+ * BOMB_DAMAGE. Explosion damage arrives through hit.blast_* from the
+ * Bob-omb port, as the DS explosion flag does.
  *
  * Per-placement state: ang is mAngleY, tgt is mTargetAngY, vx mHorzSpeed,
  * vy mVertSpeed (16.16 per step), tm the action timer in steps, turn the
@@ -78,6 +84,32 @@ static int ww_ground(const sm64ds_collision_t* col, int32_t x, int32_t z,
     } else {
         *gy = rest_y;
     }
+    return 1;
+}
+
+/* Baked only in stages with a Chain Chomp (BoB); weak so other stage
+ * binaries linking this file keep resolving (checked before use). The
+ * stump is the PILE kind's appended WANWAN-derived placement:
+ * index pile.count - wanwan.count + i (see prepare_castle.py). */
+extern sm64ds_actor_kind_t actor_kind_pile __attribute__((weak));
+extern sm64ds_actor_kind_t actor_kind_wanwan_shutter __attribute__((weak));
+
+static const sm64ds_actor_kind_t* ww_fence(void) {
+    if (&actor_kind_wanwan_shutter && actor_kind_wanwan_shutter.count > 0)
+        return &actor_kind_wanwan_shutter;
+    return NULL;
+}
+
+/* TryStartReleaseCutscene: the stump has sunk all its steps. */
+static int ww_try_release(sm64ds_actor_kind_t* k, uint32_t i) {
+    uint32_t stump;
+    if (!&actor_kind_pile || actor_kind_pile.count < k->count) return 0;
+    stump = actor_kind_pile.count - k->count + i;
+    if (actor_kind_pile.tm[stump] != 0) return 0;
+    k->vz[i] = WW_ESCAPE | WW_BROKEN;
+    k->pos[i].y = ww_rest_y(k, i);
+    k->vx[i] = k->vy[i] = 0;
+    k->tm[i] = WW_ATTACK_STEPS;
     return 1;
 }
 
@@ -163,8 +195,11 @@ void sm64ds_actor_behavior_update_wanwan(sm64ds_actor_kind_t* k, const sm64ds_co
             }
         }
 
-        /* State handler. The release cutscene entry (stump timer) has no
-         * Saturn trigger yet: ww_try_release would gate ESCAPE_DEMO. */
+        /* TryStartReleaseCutscene gates WALK/ATTACK (stump fully sunk). */
+        if ((state == WW_WALK || state == WW_ATTACK) && ww_try_release(k, i))
+            state = WW_ESCAPE;
+
+        /* State handler. */
         if (state == WW_WAIT) {
             k->vy[i] = 0;
             if (k->tm[i] != 0 && --k->tm[i] == 0) ww_enter_walk(k, i);
@@ -210,19 +245,23 @@ void sm64ds_actor_behavior_update_wanwan(sm64ds_actor_kind_t* k, const sm64ds_co
             if (grounded) k->vy[i] = k->vx[i];
             k->vx[i] = sm64ds_actor_approach(k->vx[i], 0, WW_ACC(0x2000));
             if (k->tm[i] != 0 && --k->tm[i] == 0) ww_enter_walk(k, i);
-        } else { /* WW_ESCAPE: simplified fence-break phases (no fence or
-                  * camera cutscene is baked); hops away from the pivot,
-                  * then the actor is gone for good (MarkForDestruction). */
+        } else { /* WW_ESCAPE: simplified fence-break phases (no camera
+                  * cutscene or player lock); hops toward the fence, breaks
+                  * it at the phase break, then gone (MarkForDestruction). */
             const int32_t phase = (k->vz[i] >> 4) & 0x7;
+            const sm64ds_actor_kind_t* fence = ww_fence();
             if (grounded && phase < 3) {
-                const int32_t dx = k->pos[i].x - pivot.x;
-                const int32_t dz = k->pos[i].z - pivot.z;
+                const int32_t dx = fence ? fence->pos[0].x - k->pos[i].x
+                                         : k->pos[i].x - pivot.x;
+                const int32_t dz = fence ? fence->pos[0].z - k->pos[i].z
+                                         : k->pos[i].z - pivot.z;
                 k->tgt[i] = sat_atan2_16(dx, dz);
                 k->ang[i] = k->tgt[i];
                 k->vx[i] = WW_SPD(0x1E000);
                 k->vy[i] = WW_SPD(0x32000);
                 k->vz[i] = (k->vz[i] & ~0x70) | ((phase + 1) << 4);
             } else if (phase == 3) {
+                if (fence) fence->st[0] = SM64DS_ACTOR_HIDDEN;   /* Break() */
                 k->vz[i] = (k->vz[i] & ~0x70) | (4 << 4);
                 k->tm[i] = WW_ATTACK_STEPS;
             } else if (phase >= 4) {

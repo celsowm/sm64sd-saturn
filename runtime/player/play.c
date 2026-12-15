@@ -27,6 +27,7 @@ void sm64ds_player_reset(sm64ds_player_t *p) {
     if(!p->max_health)p->max_health=SM64DS_PLAYER_MAX_HEALTH;
     p->health=p->max_health;p->invuln=0;p->dead=0;p->death_timer=0;
     p->grabbed=0;p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
+    p->pounding=0;p->pound_landed=0;p->pound_input=0;
     p->held_yaw=0;
     ++p->resets;
 }
@@ -38,6 +39,7 @@ void sm64ds_player_hurt(sm64ds_player_t *p,uint8_t damage,
     else p->health=(uint8_t)(p->health-damage);
     p->knock_x=push_x;p->knock_z=push_z;
     if(p->climbing) {p->climbing=0;p->climb_cooldown=CLIMB_COOLDOWN;}
+    p->pounding=0;   /* a hit cancels the pound dive */
     if(p->swimming) p->swim_speed=0;   /* a hit stops the stroke, not the swim */
     else {p->velocity_y=3*ONE;p->grounded=0;}
     if(!p->health) {
@@ -62,6 +64,9 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
         return;
     }
     ++p->ticks;
+    p->pound_landed=0;
+    const uint8_t pound_req=p->pound_input;
+    p->pound_input=0;
     if(p->grabbed) return;   /* King Bob-omb carry: the sim sets feet */
     if(p->thrown) {
         /* Launched by the king: ballistic at the launch velocity with the
@@ -97,6 +102,7 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
     }
     if (jump) p->held_yaw=0;   /* unused; kept for ABI stability */
     if(p->swimming) {
+        p->pounding=0;
         sm64ds_swim_step(p,w,jump);
         if(p->feet.y< -160*ONE)sm64ds_player_reset(p);
         return;
@@ -105,6 +111,13 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
     if(p->knock_x||p->knock_z) {
         dx+=p->knock_x;dz+=p->knock_z;
         p->knock_x-=p->knock_x/8;p->knock_z-=p->knock_z/8;
+    }
+    /* Ground pound: shoulder press in the air dives at terminal speed
+     * with no horizontal control until touchdown (latch for actors). */
+    if(pound_req&&!p->grounded&&!p->climbing) p->pounding=1;
+    if(p->pounding) {
+        dx=0;dz=0;
+        if(p->velocity_y>-6*ONE) p->velocity_y=-6*ONE;
     }
     p->moving=dx!=0||dz!=0;p->running=p->moving&&run;
     if(p->climb_cooldown)--p->climb_cooldown;
@@ -150,6 +163,7 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
                 }
             }
             p->feet.y=floor;p->velocity_y=0;p->grounded=1;
+            if(p->pounding) { p->pounding=0; p->pound_landed=1; }
         } else p->grounded=0;
     }
     /* Deeper than the float under a water surface: swim. Shallower water is

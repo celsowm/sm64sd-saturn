@@ -46,8 +46,80 @@ static void setup_common(int32_t x, int32_t y, int32_t z) {
     pos[0] = positions[0]; yawv[0] = yaw0[0]; st[0] = SM64DS_ACTOR_IDLE; tm[0] = 0;
 }
 
-/* ---- Chain Chomp (state ids: 0 wait 1 walk 2 attack 4 bomb 5 giant;
- *      turn = chain extension x16) ---- */
+/* Stump/shutter stub kinds the wanwan port looks up weakly. The stump
+ * sits at pile index count-wanwan.count+i = 1 (after one level pile). */
+sm64ds_actor_kind_t actor_kind_pile;
+sm64ds_actor_kind_t actor_kind_wanwan_shutter;
+static uint16_t stump_tm[2];
+static sat_vec3_t fence_pos[1];
+static uint8_t fence_st[1];
+
+/* ---- Pile (tm = steps left, turn = attack cooldown in steps) ---- */
+static void pile_tests(void) {
+    sm64ds_actor_hit_t hit;
+    sm64ds_player_t mario = {.feet = {50 * O, 0, 52 * O}};
+
+    setup_common(50 * O, 0, 50 * O);
+    kind.behavior = SM64DS_ACTOR_PILE;
+    sm64ds_pile_init(&kind);
+    assert(tm[0] == 3 && pos[0].y == 0);
+
+    /* Pound landing on the pile sinks one step (60 DS units). */
+    mario.pound_landed = 1;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_pile_update(&kind, &world, &mario, &hit);
+    assert(tm[0] == 2 && pos[0].y == -251640);
+
+    /* Cooldown blocks an immediate second sink. */
+    memset(&hit, 0, sizeof hit);
+    sm64ds_pile_update(&kind, &world, &mario, &hit);
+    assert(tm[0] == 2);
+
+    /* After the cooldown, two more pounds sink it fully; then it stops. */
+    mario.pound_landed = 0;
+    for (int s = 0; s < 30; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_pile_update(&kind, &world, &mario, &hit);
+    }
+    const int32_t y_before = pos[0].y;
+    mario.pound_landed = 1;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_pile_update(&kind, &world, &mario, &hit);
+    assert(tm[0] == 1 && pos[0].y == y_before - 251640);
+    mario.pound_landed = 0;
+    for (int s = 0; s < 30; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_pile_update(&kind, &world, &mario, &hit);
+    }
+    mario.pound_landed = 1;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_pile_update(&kind, &world, &mario, &hit);
+    assert(tm[0] == 0 && pos[0].y == y_before - 2 * 251640);
+    const int32_t y_sunk = pos[0].y;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_pile_update(&kind, &world, &mario, &hit);
+    assert(tm[0] == 0 && pos[0].y == y_sunk);
+}
+
+/* ---- Player ground pound (state machine in play.c) ---- */
+static void pound_tests(void) {
+    sm64ds_player_t p = {.feet = {50 * O, 20 * O, 50 * O}, .max_health = 8, .health = 8};
+
+    p.pound_input = 1;
+    sm64ds_player_step(&p, &world, 0, 0, 0, 0);
+    assert(p.pounding == 1 && p.velocity_y <= -5 * O);
+    int landed = 0;
+    for (int s = 0; s < 40 && !landed; ++s) {
+        sm64ds_player_step(&p, &world, 0, 0, 0, 0);
+        if (p.grounded) landed = 1;
+    }
+    assert(landed && p.pound_landed == 1 && p.pounding == 0);
+    sm64ds_player_step(&p, &world, 0, 0, 0, 0);
+    assert(p.pound_landed == 0);                        /* cleared next step */
+}
+
+/* ---- Chain Chomp (state ids: 0 wait 1 walk 2 attack 3 escape 4 bomb
+ *      5 giant; turn = chain extension x16) ---- */
 static void wanwan_tests(void) {
     sm64ds_actor_hit_t hit;
     sm64ds_player_t mario = {.feet = {50 * O, 0, 120 * O}};
@@ -113,6 +185,31 @@ static void wanwan_tests(void) {
     hit.blast_r = 4 * O;
     sm64ds_actor_behavior_update_wanwan(&kind, &world, &mario, &hit);
     assert((vz[0] & 0x7) == 4);
+
+    /* Escape demo: stump sunk -> chain breaks, fence breaks, chomp gone. */
+    setup_common(50 * O, 0, 50 * O);
+    sm64ds_wanwan_init(&kind);
+    actor_kind_pile.count = 2;
+    actor_kind_pile.tm = stump_tm;
+    stump_tm[0] = 3; stump_tm[1] = 0;
+    actor_kind_wanwan_shutter.count = 1;
+    actor_kind_wanwan_shutter.pos = fence_pos;
+    actor_kind_wanwan_shutter.st = fence_st;
+    fence_pos[0] = (sat_vec3_t){90 * O, 0, 50 * O};
+    fence_st[0] = SM64DS_ACTOR_IDLE;
+    mario.feet = (sat_vec3_t){50 * O, 0, 120 * O};
+    memset(&hit, 0, sizeof hit);
+    sm64ds_actor_behavior_update_wanwan(&kind, &world, &mario, &hit);
+    assert((vz[0] & 0x7) == 3 && (vz[0] & 0x8));        /* ESCAPE + broken */
+    int gone = 0;
+    for (int s = 0; s < 900 && !gone; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_actor_behavior_update_wanwan(&kind, &world, &mario, &hit);
+        if (st[0] == SM64DS_ACTOR_DEAD) gone = 1;
+    }
+    assert(gone && fence_st[0] == SM64DS_ACTOR_HIDDEN);
+    actor_kind_pile.count = 0;
+    actor_kind_wanwan_shutter.count = 0;
 }
 
 /* ---- Iron ball (variant kinds 0 spawner-as-ball, 1 free, 3 roll-off) ---- */
@@ -282,6 +379,8 @@ int main(void) {
     for (int i = 0; i < 17; ++i) offsets[i] = (uint32_t)i;
     for (int i = 0; i < 16; ++i) indices[i] = 0;
     use_world(flat_prisms);
+    pile_tests();
+    pound_tests();
     wanwan_tests();
     ironball_tests();
     boss_tests();

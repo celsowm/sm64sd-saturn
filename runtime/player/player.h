@@ -41,6 +41,9 @@ typedef struct {
     uint16_t climb_steps;    /* steps spent in the current climb (timeout) */
     uint32_t climb_count;    /* total climbs started (telemetry) */
     int32_t knock_x, knock_z; /* per-step push from hits; decays */
+    uint8_t pounding;         /* ground pound dive in progress */
+    uint8_t pound_landed;     /* pound touched down this step (actors read it) */
+    uint8_t pound_input;      /* sim sets from the shoulder edge; play.c consumes */
     uint8_t grabbed;          /* held by King Bob-omb: sim sets feet each step */
     uint8_t thrown;           /* launched by the king: ballistic, no input */
     int32_t thrown_vx, thrown_vy, thrown_vz;

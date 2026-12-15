@@ -221,7 +221,7 @@ class PlayTests(unittest.TestCase):
             shutil.copy(ROOT/'runtime/actors/actor.h',path/'actors/actor.h')
             shutil.copy(ROOT/'runtime/player/player.h',path/'player/player.h')
             shutil.copy(ROOT/'runtime/actors/behaviors/behaviors.h',path/'actors/behaviors/behaviors.h')
-            for name in ('wanwan.c','ironball.c','boss.c'):
+            for name in ('wanwan.c','ironball.c','boss.c','pile.c'):
                 shutil.copy(ROOT/'runtime/actors/behaviors'/name,path/name)
             shutil.copy(ROOT/'tests/host_enemies2.c',path/'host_enemies2.c')
             (path/'host_math.c').write_text(
@@ -242,7 +242,7 @@ class PlayTests(unittest.TestCase):
                 'int sm64ds_actor_out_of_range(const sat_vec3_t*p,const sat_vec3_t*f,int32_t r){int32_t dx=p->x-f->x,dz=p->z-f->z;return dx>r||dx<-r||dz>r||dz<-r;}\n')
             target=path/'enemies2'
             subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(path),'-I',str(path/'saturn'),
-                str(path/'wanwan.c'),str(path/'ironball.c'),str(path/'boss.c'),
+                str(path/'wanwan.c'),str(path/'ironball.c'),str(path/'boss.c'),str(path/'pile.c'),
                 str(ROOT/'runtime/actors/behaviors/actor_math.c'),str(ROOT/'runtime/player/play.c'),
                 str(ROOT/'runtime/world/collision.c'),str(ROOT/'runtime/player/swim.c'),
                 str(ROOT/'runtime/player/climb.c'),

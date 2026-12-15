@@ -1485,6 +1485,12 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
         actor_count = len(kinds)
         placed = actor_placements(fs, stage, {k: (ACTORS[k].source or k, ACTORS[k].only_star) for k in kinds},
                                   with_param=True, with_area=True)
+        # The Chain Chomp's stump is spawned by the chomp at its own
+        # placement in the DS (not a level placement): bake it as extra
+        # PILE placements appended after the level piles, so wanwan.c
+        # finds stump i at pile index (pile.count - wanwan.count + i).
+        if 'PILE' in kinds and 'WANWAN' in kinds:
+            placed['PILE'] = placed['PILE'] + placed['WANWAN']
         header.append('#include "actors/actor.h"')
         for kind in kinds:
             spec = ACTORS[kind]

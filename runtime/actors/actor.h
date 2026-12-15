@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7, SM64DS_ACTOR_KURIBO = 8, SM64DS_ACTOR_RED_BOMBHEI = 9 };
+enum { SM64DS_ACTOR_STATIC = 0, SM64DS_ACTOR_CHASER = 1, SM64DS_ACTOR_BOSS = 2, SM64DS_ACTOR_STAR = 3, SM64DS_ACTOR_COIN = 4, SM64DS_ACTOR_WANWAN = 5, SM64DS_ACTOR_IRONBALL = 6, SM64DS_ACTOR_BOMBHEI = 7, SM64DS_ACTOR_KURIBO = 8, SM64DS_ACTOR_RED_BOMBHEI = 9, SM64DS_ACTOR_PILE = 10 };
 enum { SM64DS_ACTOR_IDLE = 0, SM64DS_ACTOR_CHASING = 1, SM64DS_ACTOR_DEAD = 2, SM64DS_ACTOR_FUSE = 3, SM64DS_ACTOR_STUNNED = 4, SM64DS_ACTOR_HIDDEN = 5, SM64DS_ACTOR_HELD = 6, SM64DS_ACTOR_FLYING = 7 };
 
 /* Result of one update: how many actors hit the player, the summed push
@@ -127,6 +127,9 @@ void sm64ds_bombhei_grab(sm64ds_actor_kind_t* k, const sm64ds_player_t* pl,
  * iron ball (daIbl_c, behavior 6): state seeding only; updates are
  * dispatched by behavior in actor.c. */
 void sm64ds_boss_init(sm64ds_actor_kind_t* k);
+void sm64ds_pile_init(sm64ds_actor_kind_t* k);
+void sm64ds_pile_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
+                        const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit);
 void sm64ds_wanwan_init(sm64ds_actor_kind_t* k);
 void sm64ds_ironball_init(sm64ds_actor_kind_t* k);
 
