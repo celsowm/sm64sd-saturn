@@ -225,7 +225,7 @@ class PlayTests(unittest.TestCase):
             shutil.copy(ROOT/'runtime/actors/actor.h',path/'actors/actor.h')
             shutil.copy(ROOT/'runtime/player/player.h',path/'player/player.h')
             shutil.copy(ROOT/'runtime/actors/behaviors/behaviors.h',path/'actors/behaviors/behaviors.h')
-            for name in ('wanwan.c','ironball.c','boss.c','pile.c','red_bombhei.c','cannon_shutter.c'):
+            for name in ('wanwan.c','ironball.c','boss.c','pile.c','red_bombhei.c','cannon_shutter.c','cannon.c','waterbomb.c'):
                 shutil.copy(ROOT/'runtime/actors/behaviors'/name,path/name)
             shutil.copy(ROOT/'tests/host_enemies2.c',path/'host_enemies2.c')
             (path/'host_math.c').write_text(
@@ -244,7 +244,7 @@ class PlayTests(unittest.TestCase):
                 'sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t*k,uint32_t i,int32_t s){(void)k;(void)i;(void)s;return 0;}\n')
             target=path/'enemies2'
             subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(path),'-I',str(path/'saturn'),
-                str(path/'wanwan.c'),str(path/'ironball.c'),str(path/'boss.c'),str(path/'pile.c'),str(path/'red_bombhei.c'),str(path/'cannon_shutter.c'),
+                str(path/'wanwan.c'),str(path/'ironball.c'),str(path/'boss.c'),str(path/'pile.c'),str(path/'red_bombhei.c'),str(path/'cannon_shutter.c'),str(path/'cannon.c'),str(path/'waterbomb.c'),
                 str(ROOT/'runtime/actors/actor.c'),str(ROOT/'runtime/actors/behaviors/star.c'),
                 str(ROOT/'runtime/actors/behaviors/coin.c'),str(ROOT/'runtime/actors/behaviors/bombhei.c'),
                 str(ROOT/'runtime/actors/behaviors/actor_math.c'),str(ROOT/'runtime/player/play.c'),

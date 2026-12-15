@@ -711,9 +711,22 @@ shutter is closed run the opening cutscene phases (message pause, lid
 rise via the CANNON_SHUTTER module, closing message) and remember
 `mCannonOpened`. King Bob-omb's intro, home (after the return-home leap)
 and defeat talks use the same lock. Dialogue text, message paging and
-camera cutscenes are omitted; cannon entry/aiming is the next system.
-CANNON is baked only where a baked buddy has a cannon role (JRB/CCM
-star 1); BoB/WF star-1 buddies are generic-message buddies.
+camera cutscenes are omitted. CANNON is baked only where a baked buddy
+has a cannon role (JRB/CCM star 1); BoB/WF star-1 buddies are
+generic-message buddies.
+
+**Cannon entry/aim/shoot (2026-12-15).** Variant 2 cannons (`cannon.c`)
+run the DS load sequence: sunk wait (touch gated on the nearest linked
+shutter being open), rise, turn, tilt, then aim — barrel yaw follows
+the player/camera facing, pitch follows d-pad (±0x4000 clamp) — and
+fire launches the rider at speed 100 decomposed by pitch through the
+shared thrown state; the cannon then sinks home. Enemy variants (0/3)
+aim at random headings near home and fire water bombs (`waterbomb.c`:
+gravity ballistics, three bounce-hops toward the player, burst on
+third landing or contact for 1 damage) when the player is within 2048
+units; fragments and the dropper variant are omitted. Barrel pitch is
+not posed in the baked model (yaw still turns the cannon), and the
+rider stays visible in the muzzle (the DS hides them in the barrel).
 
 **Verified boss route (updated 2026-12-15).** `tests/bob_boss_fight.pad`
 starts from the summit test spawn at (150, 268, −345), walks west into the
@@ -968,7 +981,7 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | HANSWITCH | 1 | switch that opens a door | `d_a_obj_switch.cpp` | X |
 | SWITCHDOOR | 2 | door opened by the switch | `d_a_obj_b_swdoor.cpp` | X |
 | PILE | 4 | pile (climb obstacle) | `d_a_obj_pile.cpp` | X |
-| CANNON | 6 + 2 | cannon, shortcut to the summit | `d_a_cnn.cpp` | S: baked/drawn where a cannon buddy is baked (JRB/CCM); entry pending |
+| CANNON | 6 + 2 | cannon, shortcut to the summit | `d_a_cnn.cpp` | **P** (ride/aim/shoot; baked where a cannon buddy is baked, JRB/CCM) |
 | CANNON_SHUTTER | 6 | cannon lid | `d_a_obj_cannon_shutter.cpp` | **P** (lid rises on buddy opening) |
 | WATERBOMB | 2 (star 1) | water bomb | `d_a_wbm.cpp` | X |
 | ONEUPKINOKO | 12 | 1-up mushroom | `d_a_1up.cpp` | X |

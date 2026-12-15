@@ -51,6 +51,10 @@ void stage_simulation_step(stage_simulation_t *s,
     const uint32_t wall_hits_before=player->wall_hits;
     /* Ground pound input: airborne shoulder press (DS crouch button). */
     player->pound_input=(pad->pressed&SAT_PAD_L)!=0;
+    /* Cannon aim inputs (consumed by the cannon behavior while riding). */
+    player->cannon_turn=(int8_t)x;
+    player->cannon_pitch=(int8_t)(-z);
+    player->cannon_fire=(pad->pressed&(SAT_PAD_A|SAT_PAD_B))!=0;
     sm64ds_player_step(player,s->collision,dx,dz,jump,(pad->held&SAT_PAD_B)!=0);
     stage_pass_doors_apply(stage->pass_door_positions,stage->pass_door_yaw_degrees,
         stage->pass_door_count,player,s->collision,wall_hits_before,facing);

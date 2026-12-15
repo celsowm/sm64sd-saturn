@@ -108,7 +108,11 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
              ',.init=sm64ds_pile_init,.update=sm64ds_pile_update'
              if behavior == 10 else
              ',.init=sm64ds_cannon_shutter_init,.update=sm64ds_cannon_shutter_update'
-             if behavior == 11 else '')
+             if behavior == 11 else
+             ',.init=sm64ds_cannon_init,.update=sm64ds_cannon_update'
+             if behavior == 12 else
+             ',.init=sm64ds_waterbomb_init,.update=sm64ds_waterbomb_update'
+             if behavior == 13 else '')
     c = [f'/* Generated actor kind {name} from {bmd_path}. Private ROM data. */',
          '#include "actors/actor.h"', unlock_decl,
          f'static const sat_vec3_t {name}_vertices[]={{', ',\n'.join(_vec(v) for v in verts), '};',

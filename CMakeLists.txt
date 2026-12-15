@@ -164,6 +164,7 @@ if(SM64DS_BUILD_CASTLE)
     runtime/actors/behaviors/wanwan.c runtime/actors/behaviors/ironball.c
     runtime/actors/behaviors/boss.c runtime/actors/behaviors/bombhei.c
     runtime/actors/behaviors/pile.c runtime/actors/behaviors/cannon_shutter.c
+    runtime/actors/behaviors/cannon.c runtime/actors/behaviors/waterbomb.c
     runtime/player/swim.c runtime/player/play.c runtime/stage/intro.c
     runtime/stage/interior.c runtime/stage/rooms.c runtime/stage/props.c
     runtime/camera/controller.c runtime/stage/simulation.c runtime/stage/transition.c
@@ -357,6 +358,12 @@ if(SM64DS_BUILD_CASTLE)
     endif()
     if(EXISTS "${dir}/actor_cannon_shutter.c")
       list(APPEND _src runtime/actors/behaviors/cannon_shutter.c)
+    endif()
+    if(EXISTS "${dir}/actor_cannon.c")
+      list(APPEND _src runtime/actors/behaviors/cannon.c)
+    endif()
+    if(EXISTS "${dir}/actor_waterbomb.c")
+      list(APPEND _src runtime/actors/behaviors/waterbomb.c)
     endif()
     add_executable(${target} ${_src})
     target_include_directories(${target} PRIVATE runtime src "${dir}")

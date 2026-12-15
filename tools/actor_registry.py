@@ -88,7 +88,9 @@ ACTORS = {
     # buddy triggers StartOpening); CANNON itself is drawn static until
     # the cannon-entry system exists.
     'CANNON': ActorSpec('data/normal_obj/obj_cannon/houdai.bmd', scale=0.5,
-                        byte_budget=4096, one_sided=False),
+                        byte_budget=4096, behavior=12, one_sided=False),
+    'WATERBOMB': ActorSpec('data/enemy/water_bomb/water_bomb.bmd', scale=1.0,
+                           byte_budget=1024, behavior=13, one_sided=False, spare=4),
     'CANNON_SHUTTER': ActorSpec('data/normal_obj/obj_cannon_shutter/cannon_shutter.bmd',
                                 scale=0.25, byte_budget=1536, behavior=11, one_sided=False),
     'IRONBALL': ActorSpec('data/enemy/choropu/rock.bmd', scale=1.5, byte_budget=1024,

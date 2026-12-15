@@ -144,6 +144,116 @@ static void red_tests(void) {
     sh->count = 0;
 }
 
+/* Water-bomb stub kind (spawn target for enemy cannons). */
+sm64ds_actor_kind_t actor_kind_waterbomb;
+static sat_vec3_t wb_pos[4];
+static int16_t wb_yawv[4];
+static uint8_t wb_st[4];
+static uint16_t wb_tm[4], wb_ang[4], wb_tgt[4], wb_turn[4];
+static int32_t wb_vx[4], wb_vy[4], wb_vz[4];
+static sat_mat4_t wb_worlds[4];
+
+/* ---- Cannon (states 0 aim 1 fire 2 wait 3 load, packed in vz) ---- */
+static void cannon_tests(void) {
+    sm64ds_actor_hit_t hit;
+    sm64ds_player_t mario = {.feet = {50 * O, 0, 54 * O}};
+    static uint8_t cvariant[1];
+    sm64ds_actor_kind_t* sh = &actor_kind_cannon_shutter;
+
+    /* Rider cannon (variant 2): touch -> rise -> turn -> aim -> fire. */
+    setup_common(50 * O, 0, 50 * O);
+    kind.variant = cvariant; cvariant[0] = 2;
+    sh->count = 1; sh->acap = 1; sh->live = 1;
+    sh->pos = cs_pos; sh->st = cs_st; sh->tm = cs_tm; sh->vz = cs_vz;
+    sh->variant = cs_variant; sh->worlds = cs_worlds;
+    cs_pos[0] = (sat_vec3_t){50 * O, 0, 50 * O}; cs_variant[0] = 1; cs_vz[0] = 2;
+    sm64ds_cannon_init(&kind);
+    assert(pos[0].y < 0);                              /* sunk below grade */
+    memset(&hit, 0, sizeof hit);
+    sm64ds_cannon_update(&kind, &world, &mario, &hit);
+    assert(((vz[0] >> 2) & 3) == 3);                     /* LOAD entered */
+    memset(&hit, 0, sizeof hit);
+    sm64ds_cannon_update(&kind, &world, &mario, &hit);
+    assert(hit.player_carried == 1);                    /* rider pinned */
+    int aiming = 0;
+    for (int s = 0; s < 200 && !aiming; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_cannon_update(&kind, &world, &mario, &hit);
+        if (((vz[0] >> 4) & 7) == 3) aiming = 1;
+    }
+    assert(aiming && pos[0].y == -335520);              /* risen to spawn height */
+    mario.yaw = 0x4000;
+    mario.cannon_pitch = 1;
+    for (int s = 0; s < 10; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_cannon_update(&kind, &world, &mario, &hit);
+    }
+    assert(ang[0] == 0x4000 && turn[0] > 0x2000);       /* barrel follows aim */
+    mario.cannon_pitch = 0;
+    mario.cannon_fire = 1;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_cannon_update(&kind, &world, &mario, &hit);
+    assert(hit.player_launched == 1 && hit.player_carried == 0);
+    assert(hit.launch_vy > 0 && hit.launch_vx > 0 && hit.launch_vz < 1000);
+    mario.cannon_fire = 0;
+    int waited = 0;
+    for (int s = 0; s < 400 && !waited; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_cannon_update(&kind, &world, &mario, &hit);
+        if (((vz[0] >> 2) & 3) == 2) waited = 1;
+    }
+    assert(waited);                                     /* sunk back to WAIT */
+
+    /* Enemy cannon (variant 0): aims, then fires a water bomb. */
+    {
+        sm64ds_actor_kind_t* w = &actor_kind_waterbomb;
+        memset(w, 0, sizeof *w);
+        w->count = 0; w->acap = 4; w->live = 0; w->behavior = SM64DS_ACTOR_WATERBOMB;
+        w->pos = wb_pos; w->yaw_live = wb_yawv; w->st = wb_st; w->tm = wb_tm;
+        w->ang = wb_ang; w->tgt = wb_tgt; w->turn = wb_turn;
+        w->vx = wb_vx; w->vy = wb_vy; w->vz = wb_vz; w->worlds = wb_worlds;
+        wb_st[0] = wb_st[1] = wb_st[2] = wb_st[3] = SM64DS_ACTOR_HIDDEN;
+
+        setup_common(50 * O, 0, 50 * O);
+        kind.variant = cvariant; cvariant[0] = 0;
+        sm64ds_cannon_init(&kind);
+        mario.feet = (sat_vec3_t){50 * O, 0, 120 * O};
+        int fired = 0;
+        for (int s = 0; s < 900 && !fired; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_cannon_update(&kind, &world, &mario, &hit);
+            if (w->live >= 1 && wb_st[0] != SM64DS_ACTOR_HIDDEN) fired = 1;
+        }
+        assert(fired && wb_vy[0] > 0 && (wb_vx[0] != 0 || wb_vz[0] != 0));
+    }
+
+    /* Water bomb: falls, bounces toward the player, bursts; touch hurts. */
+    {
+        sm64ds_actor_kind_t* w = &actor_kind_waterbomb;
+        wb_st[0] = SM64DS_ACTOR_IDLE;
+        wb_pos[0] = (sat_vec3_t){50 * O, 20 * O, 50 * O};
+        wb_vx[0] = 0; wb_vy[0] = 0; wb_vz[0] = 307200; wb_tm[0] = 0; wb_turn[0] = 0;
+        mario.feet = (sat_vec3_t){50 * O, 0, 120 * O}; mario.invuln = 0;
+        int burst = 0;
+        for (int s = 0; s < 1500 && !burst; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_waterbomb_update(w, &world, &mario, &hit);
+            if (wb_st[0] == SM64DS_ACTOR_HIDDEN) burst = 1;
+        }
+        assert(burst);
+        /* Touch: hurt 1 + burst. */
+        wb_st[0] = SM64DS_ACTOR_IDLE;
+        wb_pos[0] = (sat_vec3_t){50 * O, 0, 50 * O};
+        wb_vx[0] = wb_vy[0] = wb_vz[0] = 0; wb_tm[0] = 0; wb_turn[0] = 0;
+        mario.feet = (sat_vec3_t){50 * O, 0, 53 * O}; mario.invuln = 0;
+        memset(&hit, 0, sizeof hit);
+        sm64ds_waterbomb_update(w, &world, &mario, &hit);
+        assert(hit.damage == 1 && wb_st[0] == SM64DS_ACTOR_HIDDEN);
+        actor_kind_waterbomb.live = 0;
+    }
+    sh->count = 0;
+}
+
 /* Stump/shutter stub kinds the wanwan port looks up weakly. The stump
  * sits at pile index count-wanwan.count+i = 1 (after one level pile). */
 sm64ds_actor_kind_t actor_kind_pile;
@@ -594,6 +704,7 @@ int main(void) {
     wanwan_tests();
     ironball_tests();
     boss_tests();
+    cannon_tests();
     puts("enemies2 ok");
     return 0;
 }
