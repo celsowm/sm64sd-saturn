@@ -24,6 +24,27 @@ void sm64ds_actor_push_away(sm64ds_actor_hit_t* hit, int32_t dx, int32_t dz, int
     }
 }
 
+int sm64ds_actor_spawn(sm64ds_actor_kind_t* k, const sat_vec3_t* pos, int16_t yaw_deg) {
+    if (!k || !pos || k->acap <= k->count) return -1;
+    for (uint32_t i = k->count; i < k->acap; ++i) {
+        if (k->st[i] == SM64DS_ACTOR_HIDDEN || k->st[i] == SM64DS_ACTOR_DEAD) {
+            k->pos[i] = *pos;
+            k->yaw_live[i] = yaw_deg;
+            k->st[i] = SM64DS_ACTOR_IDLE;
+            k->tm[i] = 0;
+            if (i + 1 > k->live) k->live = (uint16_t)(i + 1);
+            (void)sm64ds_actor_world_scaled(k, i, ONE);
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+void sm64ds_actor_release(sm64ds_actor_kind_t* k, int32_t i) {
+    if (!k || i < 0 || i >= k->acap) return;
+    k->st[i] = SM64DS_ACTOR_HIDDEN;
+}
+
 void sm64ds_actor_kind_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
                               const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit) {
     if (k->behavior == SM64DS_ACTOR_BOSS) {

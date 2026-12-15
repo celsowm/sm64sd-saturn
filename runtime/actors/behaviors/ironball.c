@@ -5,7 +5,7 @@
 #include <saturn/model3d.h>
 
 /* Rolling iron ball (IRONBALL) behavior, ported from the decomp's daIbl_c
- * (d_a_ibl.cpp). Kinds by param1 low nibble (the baked variant):
+ * (d_a_ibl.cpp). Kinds by spawn param low nibble:
  *   0 spawner, 1 free roll, 2 path (slope), 3 off-path roll-off,
  *   4 path (ramps to cap).
  * FreeRoll/RollOff accelerate along the slope by three times the floor
@@ -13,23 +13,25 @@
  * the horizontal speed toward the 35-unit cap (kind 4). Contact hurts for
  * 2 (CheckContact). Gravity -4 units/frame^2, terminal -70.
  *
- * Saturn adaptations: the level path data AdvancePath follows is not
- * baked, and there are no runtime spawn slots for the kind 0 spawner.
- * BoB's two spawner placements therefore behave as their spawned kind 2
- * balls would on the open slope: they start rolling from the dispenser
- * with the default 10-unit starting speed, follow the slope physics,
- * break at the bottom of the run (800 units below the dispenser, a wall,
- * or an explosion) and respawn at the dispenser after the DS spawner
- * reload (0x7f frames). Directly placed balls (kinds 1-4) stay destroyed
- * when broken, as MarkForDestruction does in the DS; a direct kind 3
- * breaks below y = 0 (the DS mKillY default). Explosion knock-away
- * (death state 8 with its coin) is approximated by the same break.
- * Wall reflection has no wall normal in the Saturn collision API, so the
- * velocity simply reverses.
+ * Path following uses the level path tables baked into the kind
+ * (path_defs/path_nodes from prepare_castle.py): AdvancePath's sign-dot
+ * node passing turns the heading (0x800/frame approach) and wraps to
+ * roll-off at the path end. Spawner placements are true kind 0
+ * dispensers: hidden actors that spawn path balls into runtime slots
+ * ([count, acap) of this kind) when the player is far enough below and
+ * inside the spawn band, at most 3 live per dispenser, reloading every
+ * 0x7f frames. The constants are the sublevel 6 row of InitResources'
+ * tables (BoB's sublevel); other sublevels are not baked separately.
+ * A spawned ball that breaks releases its slot; directly placed balls
+ * stay destroyed (MarkForDestruction). Explosion knock-away (death
+ * state 8 with its coin) is approximated by the same break.
  *
  * Per-placement state: vx/vz are mSpeedX/mSpeedZ, vy mVertSpeed, ang the
- * heading (mPrevAngleY), tgt the spawn heading, tm the respawn countdown
- * while broken. Conversions follow behaviors/bombhei.c.
+ * heading (mPrevAngleY), tgt the full spawn param word, tm the spawner
+ * countdown, and turn packs the runtime kind (bits 0-2), path node index
+ * (bits 3-10) and dispenser placement (bits 11-15, 31 = none). At bake
+ * time turn instead carries the raw param (see actor_model.py), which
+ * the init hook repacks. Conversions follow behaviors/bombhei.c.
  */
 #define ONE SAT_FX16_ONE
 #define DSD(u) ((int32_t)((u) * 4194))                  /* DS units -> 16.16 */
@@ -37,6 +39,12 @@
 #define IB_ACC(ds) ((int32_t)(((ds) * 3) / 8))          /* DS 20.12 accel -> per-step */
 
 enum { IB_SPAWNER, IB_FREE, IB_PATH, IB_ROLLOFF, IB_PATH_RAMP };
+#define IB_DISP_NONE 31
+#define IB_PACK(kind, node, disp) \
+    (((kind) & 7) | (((node) & 0xFF) << 3) | (((disp) & 0x1F) << 11))
+#define IB_KIND(t) ((t) & 7)
+#define IB_NODE(t) (((t) >> 3) & 0xFF)
+#define IB_DISP(t) (((t) >> 11) & 0x1F)
 
 #define IB_GRAV IB_ACC(-0x4000)             /* -4.0 */
 #define IB_TERMINAL IB_SPD(-0x46000)        /* -70.0 */
@@ -45,57 +53,156 @@ enum { IB_SPAWNER, IB_FREE, IB_PATH, IB_ROLLOFF, IB_PATH_RAMP };
 #define IB_RAMP_ACC IB_ACC(0x400)           /* kind 4 approach step */
 #define IB_CAP_PATH IB_SPD(0x23000)         /* 35.0 */
 #define IB_CAP_FREE IB_SPD(0x1C000)         /* 28.0, flat ground */
-#define IB_SPAWN_SPEED IB_SPD(0xA000)       /* 10.0 default path start */
+#define IB_SPAWN_SPEED IB_SPD(0x14000)      /* 20.0, sublevel 6 path start */
 #define IB_RESPAWN_STEPS 254u               /* spawner reload 0x7f frames x2 */
+#define IB_MAX_LIVE 3                       /* sublevel 6 live cap per dispenser */
+#define IB_SPAWN_MIN DSD(1024)              /* sublevel 6 spawn band */
+#define IB_SPAWN_MAX DSD(4600)
 #define IB_CYL_R DSD(100)                   /* collider radius/height 100 */
 #define IB_MARIO_R (3 * ONE)
 #define IB_MARIO_H (12 * ONE)
 #define IB_STEP_UP (6 * ONE)
-#define IB_SPAWN_DROP DSD(800)              /* spawner-ball break depth (adaptation) */
+#define IB_TURN_STEP 0x5D7                  /* AdvancePath heading approach 0x800 x0.73 */
 
-static void ib_reset_ball(sm64ds_actor_kind_t* k, uint32_t i, uint8_t kind) {
-    k->pos[i] = k->positions[i];
-    k->ang[i] = k->tgt[i] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
-    k->yaw_live[i] = k->yaw_deg[i];
-    k->st[i] = SM64DS_ACTOR_IDLE;
-    /* Path balls start at the default 10-unit speed along their heading
-     * (InitResources sublevel table; BoB takes the default branch). */
-    if (kind == IB_SPAWNER || kind == IB_PATH || kind == IB_PATH_RAMP) {
-        k->vx[i] = sat_fx16_mul(sat_sin_deg((int32_t)k->ang[i] * 360), IB_SPAWN_SPEED);
-        k->vz[i] = sat_fx16_mul(sat_cos_deg((int32_t)k->ang[i] * 360), IB_SPAWN_SPEED);
-    } else {
-        k->vx[i] = k->vz[i] = 0;
-    }
-    k->vy[i] = 0;
-    k->tm[i] = 0;
-    (void)sm64ds_actor_world_scaled(k, i, ONE);
+static int32_t ib_sign(int32_t v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
+
+/* PathDef lookup: packed firstNode | numNodes<<16, or -1 when absent. */
+static int ib_path_def(const sm64ds_actor_kind_t* k, uint32_t path_id,
+                       uint32_t* first, uint32_t* count) {
+    if (!k->path_defs || path_id >= k->path_count) return 0;
+    const uint32_t def = k->path_defs[path_id];
+    *first = def & 0xFFFF;
+    *count = (def >> 16) & 0xFF;
+    return *count > 0;
 }
 
-static void ib_break(sm64ds_actor_kind_t* k, uint32_t i, uint8_t kind) {
-    k->st[i] = SM64DS_ACTOR_DEAD;
-    /* Spawner balls are replaced by their dispenser (0x7f-frame reload);
-     * directly placed balls are gone for good (MarkForDestruction). */
-    k->tm[i] = kind == IB_SPAWNER ? IB_RESPAWN_STEPS : 60000u;
+/* InitResources path setup: previous node = spawn point, heading to the
+ * first node (node 1 when already standing on node 0). */
+static void ib_path_init(sm64ds_actor_kind_t* k, uint32_t i, uint32_t path_id) {
+    uint32_t first, count;
+    if (!ib_path_def(k, path_id, &first, &count)) return;
+    const sat_vec3_t* nodes = k->path_nodes + first;
+    uint32_t idx = 0;
+    if (count > 1 && k->pos[i].x == nodes[0].x && k->pos[i].y == nodes[0].y &&
+        k->pos[i].z == nodes[0].z)
+        idx = 1;
+    const sat_vec3_t* node = &nodes[idx];
+    k->ang[i] = sat_atan2_16(node->x - k->pos[i].x, node->z - k->pos[i].z);
+    k->turn[i] = (uint16_t)((k->turn[i] & ~0x7F8) | ((idx & 0xFF) << 3));
+    const int32_t sn = sat_sin_deg((int32_t)k->ang[i] * 360);
+    const int32_t cs = sat_cos_deg((int32_t)k->ang[i] * 360);
+    k->vx[i] = sat_fx16_mul(sn, IB_SPAWN_SPEED);
+    k->vz[i] = sat_fx16_mul(cs, IB_SPAWN_SPEED);
+}
+
+/* AdvancePath: sign-dot pass test against the segment prev->node.
+ * Returns -1 on wrap (path finished), 1 when a node was passed, else 0.
+ * *heading_out receives the atan2 heading to the current node. */
+static int ib_advance_path(sm64ds_actor_kind_t* k, uint32_t i, uint32_t path_id,
+                           uint16_t* heading_out) {
+    uint32_t first, count;
+    if (!ib_path_def(k, path_id, &first, &count)) return 0;
+    const sat_vec3_t* nodes = k->path_nodes + first;
+    uint32_t idx = IB_NODE(k->turn[i]);
+    if (idx >= count) idx = count - 1;
+    const sat_vec3_t* node = &nodes[idx];
+    const sat_vec3_t* prev;
+    sat_vec3_t spawn;
+    if (idx == 0) {
+        const uint32_t disp = IB_DISP(k->turn[i]);
+        spawn = (disp != IB_DISP_NONE && disp < k->count) ? k->positions[disp]
+                                                         : k->positions[i];
+        prev = &spawn;
+    } else {
+        prev = &nodes[idx - 1];
+    }
+    const int32_t dx = node->x - k->pos[i].x;
+    const int32_t dy = node->y - k->pos[i].y;
+    const int32_t dz = node->z - k->pos[i].z;
+    *heading_out = sat_atan2_16(dx, dz);
+    const int32_t dot = ib_sign(node->x - prev->x) * ib_sign(dx) +
+                        ib_sign(node->y - prev->y) * ib_sign(dy) +
+                        ib_sign(node->z - prev->z) * ib_sign(dz);
+    if (dot > 0) return 0;
+    ++idx;
+    if (idx >= count) {
+        k->turn[i] = (uint16_t)((k->turn[i] & ~0x7F8) | (0u << 3));
+        return -1;
+    }
+    k->turn[i] = (uint16_t)((k->turn[i] & ~0x7F8) | ((idx & 0xFF) << 3));
+    return 1;
+}
+
+static void ib_break(sm64ds_actor_kind_t* k, uint32_t i) {
+    if (i >= k->count) {
+        sm64ds_actor_release(k, i);         /* spawned ball: free the slot */
+    } else {
+        k->st[i] = SM64DS_ACTOR_DEAD;       /* placed ball: gone for good */
+    }
     k->vx[i] = k->vy[i] = k->vz[i] = 0;
 }
 
 void sm64ds_ironball_init(sm64ds_actor_kind_t* k) {
-    for (uint32_t i = 0; i < k->count; ++i) ib_reset_ball(k, i, k->variant[i]);
+    for (uint32_t i = 0; i < k->count; ++i) {
+        const uint32_t param = k->turn[i];  /* bake-time param carrier */
+        const uint32_t kind = param & 0xF;
+        k->tgt[i] = (uint16_t)param;
+        k->ang[i] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
+        k->yaw_live[i] = k->yaw_deg[i];
+        k->vx[i] = k->vy[i] = k->vz[i] = 0;
+        k->tm[i] = 0;
+        k->turn[i] = IB_PACK(kind, 0, IB_DISP_NONE);
+        if (kind == IB_SPAWNER) {
+            k->st[i] = SM64DS_ACTOR_HIDDEN; /* dispensers draw nothing */
+        } else {
+            k->st[i] = SM64DS_ACTOR_IDLE;
+            if (kind == IB_PATH || kind == IB_PATH_RAMP)
+                ib_path_init(k, i, (param >> 8) & 0xF);
+        }
+        (void)sm64ds_actor_world_scaled(k, i, ONE);
+    }
+}
+
+/* SpawnerBehavior: countdown, live-cap, player band gates, spawn. */
+static void ib_spawner(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player_t* pl) {
+    if (k->tm[i] != 0) { --k->tm[i]; return; }
+    uint32_t live_balls = 0;
+    for (uint32_t j = k->count; j < k->acap; ++j) {
+        if (IB_DISP(k->turn[j]) == i && k->st[j] != SM64DS_ACTOR_HIDDEN &&
+            k->st[j] != SM64DS_ACTOR_DEAD)
+            ++live_balls;
+    }
+    if (live_balls >= IB_MAX_LIVE) return;
+    const uint32_t param = k->tgt[i];
+    const uint32_t spawned_kind = (param >> 4) & 0xF;
+    if (spawned_kind == IB_SPAWNER || spawned_kind > IB_PATH_RAMP) return;
+    if (spawned_kind != IB_PATH_RAMP &&
+        pl->feet.y >= k->pos[i].y - DSD(40)) return;   /* player must be lower */
+    const int32_t dx = pl->feet.x - k->pos[i].x;
+    const int32_t dz = pl->feet.z - k->pos[i].z;
+    const int32_t dist = sm64ds_actor_dist_xz(dx, dz);
+    if (dist < IB_SPAWN_MIN || dist > IB_SPAWN_MAX) return;
+    k->tm[i] = IB_RESPAWN_STEPS;
+    const int slot = sm64ds_actor_spawn(k, &k->pos[i], k->yaw_deg[i]);
+    if (slot < 0) return;
+    k->tgt[slot] = (uint16_t)param;
+    k->turn[slot] = IB_PACK(spawned_kind, 0, i);
+    k->ang[slot] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
+    if (spawned_kind == IB_PATH || spawned_kind == IB_PATH_RAMP)
+        ib_path_init(k, (uint32_t)slot, (param >> 8) & 0xF);
 }
 
 void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
                                           const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit) {
     const sat_vec3_t* mario = &pl->feet;
-    for (uint32_t i = 0; i < k->count; ++i) {
-        const uint8_t kind = k->variant[i];
-        if (k->st[i] == SM64DS_ACTOR_DEAD) {
-            if (--k->tm[i] == 0) ib_reset_ball(k, i, kind);
+    for (uint32_t i = 0; i < k->live; ++i) {
+        const uint32_t kind = IB_KIND(k->turn[i]);
+        if (kind == IB_SPAWNER && i < k->count) {
+            ib_spawner(k, i, pl);
             continue;
         }
-        /* Kind 2/4 path following is pending path-data bake (see header);
-         * kinds 0 (spawner-as-ball), 2 and 4 roll like path balls on the
-         * slope, kind 1 free-rolls, kind 3 rolls off. */
-        const int is_path = kind == IB_SPAWNER || kind == IB_PATH || kind == IB_PATH_RAMP;
+        if (k->st[i] == SM64DS_ACTOR_HIDDEN || k->st[i] == SM64DS_ACTOR_DEAD) continue;
+        const int is_path = kind == IB_PATH || kind == IB_PATH_RAMP;
         const int is_rolloff = kind == IB_ROLLOFF;
         const int accel_unit = is_path && kind != IB_PATH_RAMP ? IB_ACCEL_X1 : IB_ACCEL_X3;
 
@@ -106,7 +213,7 @@ void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_
             const int32_t dy = k->pos[i].y - hit->blast_y;
             const int32_t dz = k->pos[i].z - hit->blast_z;
             if (sm64ds_actor_dist_xyz(dx, dy, dz) < hit->blast_r + IB_CYL_R) {
-                ib_break(k, i, kind);
+                ib_break(k, i);
                 continue;
             }
         }
@@ -116,10 +223,28 @@ void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_
          * a roll-off bounce is not grounded. */
         int32_t fh;
         sat_vec3_t fn = {0, ONE, 0};
-        const int grounded = k->vy[i] <= 0 &&
-                             sm64ds_floor_normal(col, k->pos[i].x, k->pos[i].z,
-                                                 k->pos[i].y + IB_STEP_UP, &fh, &fn) &&
-                             k->pos[i].y <= fh + ONE / 16;
+        int grounded = k->vy[i] <= 0 &&
+                       sm64ds_floor_normal(col, k->pos[i].x, k->pos[i].z,
+                                           k->pos[i].y + IB_STEP_UP, &fh, &fn) &&
+                       k->pos[i].y <= fh + ONE / 16;
+
+        /* Path advance (kinds 2/4): turn toward the node heading; a wrap
+         * converts to roll-off (with the 15-unit lift when grounded). */
+        if (is_path && k->path_defs) {
+            uint16_t heading = k->ang[i];
+            const int r = ib_advance_path(k, i, (k->tgt[i] >> 8) & 0xF, &heading);
+            if (r < 0) {
+                k->turn[i] = (uint16_t)((k->turn[i] & ~7u) | IB_ROLLOFF);
+                if (grounded) {
+                    k->vy[i] = 0;
+                    k->pos[i].y += DSD(15);
+                    grounded = 0;
+                }
+            } else {
+                k->ang[i] = sm64ds_actor_approach_ang(k->ang[i], heading, IB_TURN_STEP);
+            }
+        }
+
         if (grounded) {
             k->pos[i].y = fh;
             if (kind == IB_PATH_RAMP) {
@@ -140,13 +265,13 @@ void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_
                         k->vz[i] = (int32_t)(((int64_t)k->vz[i] * IB_CAP_PATH) / hs);
                         hs = IB_CAP_PATH;
                     }
-                } else if (fn.y > ONE - ONE / 256 && hs > IB_CAP_FREE) {
+                } else if (kind == IB_FREE && fn.y > ONE - ONE / 256 && hs > IB_CAP_FREE) {
                     /* Free roll on flat ground caps at 28 units/frame. */
                     k->vx[i] = (int32_t)(((int64_t)k->vx[i] * IB_CAP_FREE) / hs);
                     k->vz[i] = (int32_t)(((int64_t)k->vz[i] * IB_CAP_FREE) / hs);
                     hs = IB_CAP_FREE;
                 }
-                if (hs > 0) k->ang[i] = sat_atan2_16(k->vx[i], k->vz[i]);
+                if (hs > 0 && !is_path) k->ang[i] = sat_atan2_16(k->vx[i], k->vz[i]);
             }
             /* Slope-follow vertical speed (UpdateWallAndFloor):
              * -(slope + 8) with slope = (n.x*vx + n.z*vz) / n.y. */
@@ -195,7 +320,7 @@ void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_
             }
             if (wall) {
                 if (is_rolloff) {
-                    ib_break(k, i, kind);
+                    ib_break(k, i);
                     continue;
                 }
                 /* Free/path roll: reflect (velocity reverses without a
@@ -209,13 +334,9 @@ void sm64ds_actor_behavior_update_ironball(sm64ds_actor_kind_t* k, const sm64ds_
             k->yaw_live[i] = (int16_t)(((uint32_t)k->ang[i] * 360u) >> 16);
         }
 
-        /* Break conditions: roll-off below its kill height, spawner balls
-         * at the bottom of their run. */
-        if (is_rolloff && k->pos[i].y < 0) { ib_break(k, i, kind); continue; }
-        if (kind == IB_SPAWNER && k->pos[i].y < k->positions[i].y - IB_SPAWN_DROP) {
-            ib_break(k, i, kind);
-            continue;
-        }
+        /* Roll-off breaks below its kill height (direct placements use
+         * the DS default 0; path-converted balls share it here). */
+        if (is_rolloff && k->pos[i].y < 0) { ib_break(k, i); continue; }
 
         /* CheckContact: any non-vanish player touch hurts for 2. */
         if (!pl->dead) {

@@ -247,6 +247,34 @@ def actor_placements(fs: Filesystem, stage: str, wanted, star: int | None = 1,
     return out
 
 
+def level_paths(fs: Filesystem, stage: str):
+    """(defs, nodes) for the stage's path tables, or None.
+
+    Mirrors the DS loader: the level list installs first, then each area
+    table replaces it (last wins). defs are (firstNode, numNodes) from the
+    6-byte PathDef records (category 3); nodes are Saturn-unit fix ints
+    (s16 DS units x 4194) from category 2. Only star-0 lists are read.
+    """
+    lv = read_level(fs, stage)
+    _, data = read_arm9_overlay(fs, lv.overlay_id)
+    chosen = None
+    for lists in [lv.level_lists, *lv.area_lists]:
+        defs = next((l for l in lists if l.category == 3 and l.star == 0), None)
+        nodes = next((l for l in lists if l.category == 2 and l.star == 0), None)
+        if defs is not None and nodes is not None:
+            chosen = (defs, nodes)
+    if chosen is None:
+        return None
+    defs_l, nodes_l = chosen
+    defs = [struct.unpack_from('<HB', data, defs_l.raw_offset + i * 6)[:2]
+            for i in range(defs_l.count)]
+    nodes = []
+    for i in range(nodes_l.count):
+        x, y, z = struct.unpack_from('<hhh', data, nodes_l.raw_offset + i * 6)
+        nodes.append((x * 4194, y * 4194, z * 4194))
+    return defs, nodes
+
+
 def view_types(fs: Filesystem, stage: str) -> list[int]:
     """Type byte of each 14-byte level view record (camera zone), in order.
 

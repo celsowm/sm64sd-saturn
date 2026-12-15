@@ -648,21 +648,24 @@ The iron ball
 (`IRONBALL`, `runtime/actors/behaviors/ironball.c`) follows `daIbl_c`
 kind physics: slope acceleration by floor-normal multiples, flat/path
 speed caps, slope-follow vertical speed, roll-off touchdown bounce and
-contact damage 2. Level path node data is not baked, so BoB's two kind 0
-spawner placements behave as their spawned path balls would on the open
-slope (start at the default 10-unit speed, break at the bottom of the
-run, respawn at the dispenser after the 0x7f-frame reload); directly
-placed balls stay destroyed when broken. King Bob-omb (`BOMBKING`,
-`runtime/actors/behaviors/boss.c`) follows `daBombking_c`'s state
-machine: inactive/intro/activate gating, turn-limited chase with arena
-exit to walk-home and wall/airborne falls to the return-home leap,
+contact damage 2. Level path tables (categories 2/3) are now baked into
+the kind (`path_defs`/`path_nodes`, trimmed to referenced paths), kind 0
+placements are true hidden dispensers spawning kind 2/4 balls into
+runtime slots that follow AdvancePath node headings and wrap to
+roll-off; spawned balls release their slot when broken, directly placed
+balls stay destroyed. Spawn constants are the sublevel 6 row (BoB).
+King Bob-omb (`BOMBKING`, `runtime/actors/behaviors/boss.c`) follows
+`daBombking_c`'s state machine: inactive/intro/activate gating,
+turn-limited chase with arena exit to walk-home and wall/airborne falls
+to the return-home leap, THROW_BOMB (spawns lit Bob-ombs into BOMBHEI
+slots, holds and launches them at the player, cooldown 0x64 frames),
 front-contact grab -> carry -> throw of the player (new grabbed/thrown
 player states driven through the hit struct), player grab from behind
 into held/thrown with health lost on landing, damaged/get-up, hill
-bounce, explosion knockback (health lost on entry) and defeat after the
-third landing. THROW_BOMB (spawned Bob-ombs) and the talk states remain
-pending a spawn system and dialogue; intro/home/defeat talks are short
-facing pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
+bounce, explosion knockback (health lost on entry, detonates spawned
+bombs) and defeat after the third landing. The talk states remain
+pending a dialogue system; intro/home/defeat talks are short facing
+pauses. `tests/host_enemies2.c` (run by `tests/test_play.py`)
 checks chain restraint and lunge, slope rolling and spawner respawn,
 boss activation, front grab/carry/throw launch and behind-grab landing
 damage, pile sinking, the pound landing latch and the escape sequence.
@@ -936,14 +939,14 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | TREE | 17 | scenery | (level data) | S |
 | TATEFUDA | 12 | signposts, text | (level data) | S |
 | HATENA_BLOCK | 3 | `?` block, releases an item | `d_a_obj_hatena_block.cpp` | S: no hit behaviour |
-| BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (colour, stomp, coin, water still open) |
+| BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (first-blast coin via spawn slots; colour, stomp flags, water still open) |
 | RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | S+: idle facing ported; talk/cannon pending |
 | KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
-| IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (path-node following pending bake; spawner-as-ball) |
+| IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (paths baked; true spawners + slots) |
 | WANWAN | 1 (star 1) | Chain Chomp at the post | `d_a_wanwan.cpp` | **P** (escape demo wired; camera/lock omitted) |
 | PILE | 4 + stump | stump: pound to sink, releases chomp | `d_a_obj_pile.cpp` | **P** (coin/mega/circle sinks pending) |
 | WANWAN_SHUTTER | 1 (star 1) | gate for the chomp | `d_a_obj_wanwan_shutter.cpp` | **P** (visual gate; breaks in escape demo) |
-| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (throw-bomb/talk pending spawn + dialogue) |
+| BOMBKING | 1 (star 1) | boss: out of scope, approach only | `d_a_bombking.cpp` | **P** (talk pending dialogue) |
 | STAR1 (STARBASE, STAR) | 2 + 1 | star spawn points | `d_a_star.cpp` | E: star collect works, the spawn-point props are S |
 | UPDOWN_LIFT | 2 | up-down lift on the climb | `d_a_obj_rotate_updown_lift.cpp` | X |
 | BOMB_SEESAW | 1 | seesaw | `d_a_obj_seesaw.cpp` | X |
@@ -970,7 +973,7 @@ health. Order:
 1. Moving platforms and blockers: UPDOWN_LIFT, BOMB_SEESAW, BLOCK_L, PILE,
    HANSWITCH + SWITCHDOOR.
 2. Cannon and lid (`CANNON`, `CANNON_SHUTTER`).
-3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers. (2026-12-15: all ported incl. shutter/stump escape; remaining: cannon/talk systems behind RED_BOMBHEI and BOMBKING throw-bomb, path-node bake for IRONBALL, Bob-omb leftovers.)
+3. Enemies: KURIBO, RED_BOMBHEI, WANWAN + shutter, IRONBALL, then the Bob-omb leftovers. (2026-12-15: all ported incl. shutter/stump escape, path bake and spawn slots; remaining: talk/cannon systems behind RED_BOMBHEI, Bob-omb leftovers.)
 4. Items: ONEUPKINOKO, HEART, HATENA_BLOCK, coin drop.
 5. Decorative: YAJIRUSI, WATERBOMB.
 

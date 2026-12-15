@@ -24,6 +24,8 @@ sat_result_t sm64ds_actor_kind_init(sm64ds_actor_kind_t* k) {
     if(result!=SAT_OK) return result;
     k->prop.instance.pass=SM64DS_ACTOR_PASS;
     k->prop.instance.cull_backfaces=k->one_sided?SAT_SCENE3D_CULL_SCREEN:0;
+    if (k->acap == 0) k->acap = k->count;
+    k->live = k->count;
     for(uint32_t i=0;i<k->count;++i) {
         k->pos[i]=k->positions[i];
         k->yaw_live[i]=k->yaw_deg[i];
@@ -32,6 +34,13 @@ sat_result_t sm64ds_actor_kind_init(sm64ds_actor_kind_t* k) {
         if(k->behavior==SM64DS_ACTOR_STAR) k->st[i]=SM64DS_ACTOR_HIDDEN;
         result=sm64ds_actor_world_scaled(k,i,ONE);
         if(result!=SAT_OK) return result;
+    }
+    /* Spawn slots start hidden at the first placement's spot. */
+    for(uint32_t i=k->count;i<k->acap;++i) {
+        k->pos[i]=k->count?k->positions[0]:(sat_vec3_t){0,0,0};
+        k->yaw_live[i]=0;
+        k->st[i]=SM64DS_ACTOR_HIDDEN;
+        k->tm[i]=0;
     }
     if(k->init) k->init(k);
     return render_instance_bind(&k->prop.instance,k->prog,&k->programs,&k->binding);
@@ -67,9 +76,9 @@ sat_result_t sm64ds_actor_kind_submit(
     k->drawn=0;
     if(k->behavior==SM64DS_ACTOR_BOSS && k->hp_left==0 && !k->defeated && k->hp)
         k->hp_left=k->hp;
-    for(uint32_t i=0;i<k->count;++i) {
+    for(uint32_t i=0;i<k->live;++i) {
         if(k->st[i]==SM64DS_ACTOR_DEAD || k->st[i]==SM64DS_ACTOR_HIDDEN) continue;
-        if(k->area && k->area[i]<32u && !(visible_areas&(1u<<k->area[i]))) continue;
+        if(i<k->count && k->area && k->area[i]<32u && !(visible_areas&(1u<<k->area[i]))) continue;
         if(k->st[i]==SM64DS_ACTOR_FUSE && (k->tm[i]&8u)) continue;
         const sat_vec3_t pos=k->pos[i];
         if(player_feet) {

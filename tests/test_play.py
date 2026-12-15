@@ -126,7 +126,10 @@ class PlayTests(unittest.TestCase):
                 'sat_result_t sat_model_transform3d_matrix(const sat_model_transform3d_t*t,sat_mat4_t*m){(void)t;(void)m;return 0;}\n'
                 'sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t*k,uint32_t i,int32_t s){(void)k;(void)i;(void)s;return 0;}\n'
                 'void sm64ds_actor_push_away(sm64ds_actor_hit_t*h,int32_t dx,int32_t dz,int32_t d){(void)dx;(void)dz;(void)d;++h->count;if(!h->damage)h->damage=1;}\n'
-                'int sm64ds_actor_out_of_range(const sat_vec3_t*p,const sat_vec3_t*f,int32_t r){int32_t dx=p->x-f->x,dz=p->z-f->z;return dx>r||dx<-r||dz>r||dz<-r;}\n')
+                'int sm64ds_actor_out_of_range(const sat_vec3_t*p,const sat_vec3_t*f,int32_t r){int32_t dx=p->x-f->x,dz=p->z-f->z;return dx>r||dx<-r||dz>r||dz<-r;}\n'
+                'int sm64ds_actor_spawn(sm64ds_actor_kind_t*k,const sat_vec3_t*p,int16_t y){(void)k;(void)p;(void)y;return -1;}\n'
+                'void sm64ds_actor_release(sm64ds_actor_kind_t*k,int32_t i){(void)k;(void)i;}\n'
+                'sm64ds_actor_kind_t actor_kind_coin;\n')
             target=path/'bombhei'
             subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(path),'-I',str(path/'saturn'),
                 str(path/'bombhei.c'),str(ROOT/'runtime/actors/behaviors/actor_math.c'),str(ROOT/'runtime/player/play.c'),
@@ -237,12 +240,12 @@ class PlayTests(unittest.TestCase):
                 'void sat_model_transform3d_identity(sat_model_transform3d_t*t){t->position=(sat_vec3_t){0,0,0};'
                 't->rotation_deg=t->position;t->scale=(sat_vec3_t){65536,65536,65536};}\n'
                 'sat_result_t sat_model_transform3d_matrix(const sat_model_transform3d_t*t,sat_mat4_t*m){(void)t;(void)m;return 0;}\n'
-                'sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t*k,uint32_t i,int32_t s){(void)k;(void)i;(void)s;return 0;}\n'
-                'void sm64ds_actor_push_away(sm64ds_actor_hit_t*h,int32_t dx,int32_t dz,int32_t d){(void)dx;(void)dz;(void)d;++h->count;if(!h->damage)h->damage=1;}\n'
-                'int sm64ds_actor_out_of_range(const sat_vec3_t*p,const sat_vec3_t*f,int32_t r){int32_t dx=p->x-f->x,dz=p->z-f->z;return dx>r||dx<-r||dz>r||dz<-r;}\n')
+                'sat_result_t sm64ds_actor_world_scaled(sm64ds_actor_kind_t*k,uint32_t i,int32_t s){(void)k;(void)i;(void)s;return 0;}\n')
             target=path/'enemies2'
             subprocess.run(['cc','-std=gnu11','-Wall','-Wextra','-Werror','-I',str(path),'-I',str(path/'saturn'),
                 str(path/'wanwan.c'),str(path/'ironball.c'),str(path/'boss.c'),str(path/'pile.c'),
+                str(ROOT/'runtime/actors/actor.c'),str(ROOT/'runtime/actors/behaviors/star.c'),
+                str(ROOT/'runtime/actors/behaviors/coin.c'),str(ROOT/'runtime/actors/behaviors/bombhei.c'),
                 str(ROOT/'runtime/actors/behaviors/actor_math.c'),str(ROOT/'runtime/player/play.c'),
                 str(ROOT/'runtime/world/collision.c'),str(ROOT/'runtime/player/swim.c'),
                 str(ROOT/'runtime/player/climb.c'),

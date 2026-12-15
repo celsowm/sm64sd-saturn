@@ -11,7 +11,6 @@ void sm64ds_actor_behavior_update_star(sm64ds_actor_kind_t* k, const sm64ds_coll
      * `.unlock`); the boss update sets it when hp reaches 0. A star with no
      * unlock (star_bit only) is always visible. */
     const int unlocked = !k->unlock || *k->unlock;
-    const int32_t far = (int32_t)k->max_depth * ONE;
     for (uint32_t i = 0; i < k->count; ++i) {
         if (k->st[i] == SM64DS_ACTOR_DEAD) continue;           /* collected */
         if (k->st[i] == SM64DS_ACTOR_HIDDEN) {

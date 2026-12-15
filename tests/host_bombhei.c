@@ -32,6 +32,7 @@ static void setup(int v, int32_t x, int32_t z) {
     positions[0] = (sat_vec3_t){x, 0, z};
     variant[0] = (uint8_t)v;
     kind.positions = positions; kind.yaw_deg = yaw; kind.count = N; kind.variant = variant;
+    kind.live = N; kind.acap = N;
     kind.pos = pos; kind.yaw_live = yawv; kind.st = st; kind.tm = tm; kind.ang = ang;
     kind.tgt = tgt; kind.turn = turn; kind.vx = vx; kind.vy = vy; kind.vz = vz; kind.worlds = worlds;
     pos[0] = positions[0]; yawv[0] = yaw[0]; st[0] = SM64DS_ACTOR_IDLE; tm[0] = 0;

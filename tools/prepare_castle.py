@@ -13,7 +13,7 @@ from sm64ds_pipeline.cli import main as convert
 from sm64ds_pipeline.emit import emit_model
 from sm64ds_pipeline.kcl import Prism, decode_kcl
 from sm64ds_pipeline.actor_model import bake_actor
-from sm64ds_pipeline.level import actor_placements, level_props, read_level, stage_overlay, view_types
+from sm64ds_pipeline.level import actor_placements, level_paths, level_props, read_level, stage_overlay, view_types
 from actor_registry import ACTORS
 from stage_table import BY_NAME, STAGES, castle_1f_entrance
 from sm64ds_pipeline.sdat import SdatArchive, resample_wave_s8
@@ -43,6 +43,37 @@ def fx(value):
     if not -2**31 <= result < 2**31:
         raise ValueError('fixed-point overflow')
     return result
+
+
+def _ironball_path_data(fs, stage, placements):
+    """Level paths trimmed to those IRONBALL placements actually use.
+
+    Spawner placements (param low nibble 0) spawn balls whose path id is
+    param bits 8-11; direct kind 2/4 placements carry their path id in
+    the same nibble. Unused defs stay as zero-count slots so runtime
+    path lookup by id is unchanged.
+    """
+    full = level_paths(fs, stage)
+    if not full:
+        return None
+    defs, nodes = full
+    needed = set()
+    for p in placements:
+        param = p[4] if len(p) > 4 else 0
+        kind = param & 0xF
+        if kind == 0 or kind in (2, 4):
+            needed.add((param >> 8) & 0xF)
+    if not needed:
+        return None
+    out_defs = []
+    out_nodes = []
+    for pid, (first, count) in enumerate(defs):
+        if pid in needed and count:
+            out_defs.append((len(out_nodes), count))
+            out_nodes.extend(nodes[first:first + count])
+        else:
+            out_defs.append((0, 0))
+    return out_defs, out_nodes
 
 
 def _filter_actor_params(kind, placements):
@@ -1510,7 +1541,8 @@ def prepare(rom: Path, out: Path, tile_size=16, split_edge=0, sdk_split=0,
                                   speed=spec.speed, range_=spec.range_, radius=spec.radius,
                                   fuse_steps=spec.fuse_steps, blast=spec.blast, hp=spec.hp, top=spec.top,
                                   stun_steps=spec.stun_steps, unlock_by=spec.unlock_by, coin_value=spec.coin_value,
-                                  star_bit=spec.star_bit)
+                                  star_bit=spec.star_bit, spare=spec.spare,
+                                  path_data=_ironball_path_data(fs, stage, actor_positions) if kind == 'IRONBALL' else None)
             (out / f'actor_{kind.lower()}.c').write_text(src)
             actor_report.append(rep)
             header.append(f'extern sm64ds_actor_kind_t actor_kind_{kind.lower()};')

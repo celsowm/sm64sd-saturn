@@ -23,7 +23,7 @@ static sm64ds_collision_t world;
 static uint32_t offsets[17];
 static uint16_t indices[16];
 
-enum { N = 1 };
+enum { N = 8 };
 static sat_vec3_t positions[N];
 static const int16_t yaw0[N] = {0};
 static sat_vec3_t pos[N];
@@ -40,11 +40,27 @@ static void use_world(const sm64ds_prism_t* prisms) {
 static void setup_common(int32_t x, int32_t y, int32_t z) {
     memset(&kind, 0, sizeof kind);
     positions[0] = (sat_vec3_t){x, y, z};
-    kind.positions = positions; kind.yaw_deg = yaw0; kind.count = N;
+    kind.positions = positions; kind.yaw_deg = yaw0; kind.count = 1;
+    kind.acap = 1; kind.live = 1; kind.path_defs = NULL; kind.path_nodes = NULL; kind.path_count = 0;
     kind.pos = pos; kind.yaw_live = yawv; kind.st = st; kind.tm = tm; kind.ang = ang;
     kind.tgt = tgt; kind.turn = turn; kind.vx = vx; kind.vy = vy; kind.vz = vz; kind.worlds = worlds;
-    pos[0] = positions[0]; yawv[0] = yaw0[0]; st[0] = SM64DS_ACTOR_IDLE; tm[0] = 0;
+    pos[0] = positions[0]; yawv[0] = yaw0[0]; st[0] = SM64DS_ACTOR_IDLE; tm[0] = 0; turn[0] = 0;
 }
+
+/* Bombhei/coin stub kinds for the throw-bomb test (spawn targets). */
+sm64ds_actor_kind_t actor_kind_bombhei;
+sm64ds_actor_kind_t actor_kind_coin;
+static sat_vec3_t bmb_pos[2], bmb_positions[2];
+static int16_t bmb_yawv[2], bmb_yawd[2];
+static uint8_t bmb_st[2], bmb_variant[2];
+static uint16_t bmb_tm[2], bmb_ang[2], bmb_tgt[2], bmb_turn[2];
+static int32_t bmb_vx[2], bmb_vy[2], bmb_vz[2];
+static sat_mat4_t bmb_worlds[2];
+static sat_vec3_t coin_pos[4];
+static int16_t coin_yawv[4];
+static uint8_t coin_st[4];
+static uint16_t coin_tm[4];
+static sat_mat4_t coin_worlds[4];
 
 /* Stump/shutter stub kinds the wanwan port looks up weakly. The stump
  * sits at pile index count-wanwan.count+i = 1 (after one level pile). */
@@ -220,7 +236,7 @@ static void ironball_tests(void) {
 
     /* Flat ground, free roll at rest: no slope, no motion. */
     setup_common(50 * O, 0, 50 * O);
-    kind.variant = variant; variant[0] = 1;
+    kind.variant = variant; turn[0] = 0xF01;            /* kind 1 param */
     sm64ds_ironball_init(&kind);
     for (int s = 0; s < 60; ++s) {
         memset(&hit, 0, sizeof hit);
@@ -239,7 +255,7 @@ static void ironball_tests(void) {
      * x=16 keeps it inside the fixture triangle (x + z <= 128). */
     use_world(slope_prisms);
     setup_common(16 * O, 81 * O, 20 * O);
-    kind.variant = variant; variant[0] = 1;
+    kind.variant = variant; turn[0] = 0xF01;
     sm64ds_ironball_init(&kind);
     int32_t vz20 = 0;
     for (int s = 0; s < 50; ++s) {
@@ -252,28 +268,50 @@ static void ironball_tests(void) {
     const double expect_y = 96.0 - 0.75 * (pos[0].z / 65536.0);
     assert(pos[0].y / 65536.0 > expect_y - 2.0 && pos[0].y / 65536.0 < expect_y + 2.0);
 
-    /* Spawner-as-ball on the slope: starts at the default path speed,
-     * rolls, breaks on blast and respawns at the dispenser. */
-    setup_common(16 * O, 81 * O, 20 * O);
-    kind.variant = variant; variant[0] = 0;
-    sm64ds_ironball_init(&kind);
-    assert(vz[0] > 0);                                  /* 10-unit start speed */
-    for (int s = 0; s < 30; ++s) {
-        memset(&hit, 0, sizeof hit);
-        sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
-    }
-    assert(pos[0].z > 25 * O);
-    memset(&hit, 0, sizeof hit);
-    hit.blast_x = pos[0].x; hit.blast_y = pos[0].y; hit.blast_z = pos[0].z;
-    hit.blast_r = 4 * O;
-    sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
-    assert(st[0] == SM64DS_ACTOR_DEAD);
-    for (int s = 0; s < 280; ++s) {
-        memset(&hit, 0, sizeof hit);
-        sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
-    }
-    assert(st[0] != SM64DS_ACTOR_DEAD);                 /* respawned at dispenser */
+    /* True spawner on flat ground: hidden dispenser spawns a kind 2
+     * path ball into a spare slot when the player is in the band below;
+     * the ball follows the baked nodes, wraps to roll-off, breaks on
+     * blast (slot released) and the dispenser replaces it. */
     use_world(flat_prisms);
+    {
+        static const uint32_t defs[] = {0u | (3u << 16)};
+        static const sat_vec3_t nodes[] = {
+            {50 * O, 0, 60 * O}, {50 * O, 0, 90 * O}, {50 * O, 0, 115 * O}};
+        setup_common(50 * O, 20 * O, 50 * O);
+        kind.variant = variant; turn[0] = 0x20;         /* kind 0, spawns kind 2 path 0 */
+        kind.acap = 3; kind.live = 1;
+        kind.path_defs = defs; kind.path_nodes = nodes; kind.path_count = 1;
+        st[1] = SM64DS_ACTOR_HIDDEN; st[2] = SM64DS_ACTOR_HIDDEN;   /* kind_init spare seeding */
+        sm64ds_ironball_init(&kind);
+        assert(st[0] == SM64DS_ACTOR_HIDDEN);           /* dispenser draws nothing */
+        mario.feet = (sat_vec3_t){50 * O, 0, 120 * O};
+        memset(&hit, 0, sizeof hit);
+        sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
+        assert(kind.live == 2 && st[1] != SM64DS_ACTOR_HIDDEN);
+        assert((turn[1] & 7) == 2);                     /* spawned path kind */
+        int max_z = 0, saw_rolloff = 0;
+        for (int s = 0; s < 900; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
+            if (pos[1].z / 65536 > max_z) max_z = (int)(pos[1].z / 65536);
+            if ((turn[1] & 7) == 3) { saw_rolloff = 1; break; }
+        }
+        assert(max_z > 80 && saw_rolloff);
+        /* Blast releases the spawned slot; the dispenser replaces it. */
+        memset(&hit, 0, sizeof hit);
+        hit.blast_x = pos[1].x; hit.blast_y = pos[1].y; hit.blast_z = pos[1].z;
+        hit.blast_r = 4 * O;
+        sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
+        assert(st[1] == SM64DS_ACTOR_HIDDEN);
+        int respawned = 0;
+        for (int s = 0; s < 400 && !respawned; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_actor_behavior_update_ironball(&kind, &world, &mario, &hit);
+            if (st[1] != SM64DS_ACTOR_HIDDEN) respawned = 1;
+        }
+        assert(respawned);
+        mario.feet = (sat_vec3_t){400 * O, 0, 400 * O};
+    }
 }
 
 /* ---- King Bob-omb (states: 0 inactive 1 intro 2 activate 3 chase
@@ -366,6 +404,65 @@ static void boss_tests(void) {
         if ((vz[0] & 0x1F) == 8) { saw_damaged = 1; break; }
     }
     assert(saw_damaged && kind.hp_left == 2);
+
+    /* ThrowBomb: front chase spawns + launches a lit bomb; its first
+     * detonation drops a coin, the second does not. */
+    {
+        sm64ds_actor_kind_t *bk = &actor_kind_bombhei;
+        sm64ds_actor_kind_t *ck = &actor_kind_coin;
+        memset(bk, 0, sizeof *bk); memset(ck, 0, sizeof *ck);
+        bk->count = 0; bk->acap = 2; bk->live = 0; bk->behavior = SM64DS_ACTOR_BOMBHEI;
+        bk->pos = bmb_pos; bk->positions = bmb_positions;
+        bk->yaw_live = bmb_yawv; bk->yaw_deg = bmb_yawd;
+        bk->st = bmb_st; bk->tm = bmb_tm; bk->vx = bmb_vx; bk->vy = bmb_vy; bk->vz = bmb_vz;
+        bk->ang = bmb_ang; bk->tgt = bmb_tgt; bk->turn = bmb_turn;
+        bk->variant = bmb_variant; bk->worlds = bmb_worlds;
+        bmb_st[0] = bmb_st[1] = SM64DS_ACTOR_HIDDEN;
+        bmb_positions[0] = (sat_vec3_t){40 * O, 0, 40 * O};
+        bmb_positions[1] = bmb_positions[0];
+        ck->count = 0; ck->acap = 4; ck->live = 0; ck->behavior = SM64DS_ACTOR_COIN;
+        ck->coin_value = 1; ck->radius = 8 * O;
+        ck->pos = coin_pos; ck->yaw_live = coin_yawv; ck->st = coin_st;
+        ck->tm = coin_tm; ck->worlds = coin_worlds;
+        coin_st[0] = coin_st[1] = coin_st[2] = coin_st[3] = SM64DS_ACTOR_HIDDEN;
+
+        boss_setup(40 * O, 40 * O);
+        vz[0] = 3; vx[0] = 15360; ang[0] = 0; tgt[0] = 0;
+        mario.feet = (sat_vec3_t){40 * O, 0, 60 * O};
+        int saw_throw = 0;
+        for (int s = 0; s < 10 && !saw_throw; ++s) {
+            boss_step(&mario, &hit);
+            if ((vz[0] & 0x1F) == 16) saw_throw = 1;    /* THROW_BOMB */
+        }
+        assert(saw_throw);
+        assert(bk->live >= 1 && bk->st[0] != SM64DS_ACTOR_HIDDEN);
+        assert(bmb_pos[0].y == 20 * O);                 /* held at hand height */
+        int launched = 0;
+        for (int s = 0; s < 80 && !launched; ++s) {
+            boss_step(&mario, &hit);
+            if ((bmb_vz[0] & 0xFF) == 4) launched = 1;  /* BMB_THROWN */
+        }
+        assert(launched && bmb_tm[0] == 240);
+        int detonated = 0;
+        for (int s = 0; s < 300 && !detonated; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_bombhei_update(bk, &world, &mario, &hit);
+            if (hit.blast_r > 0) detonated = 1;
+        }
+        assert(detonated);
+        assert(ck->live >= 1 && coin_st[0] == SM64DS_ACTOR_IDLE);
+        assert(coin_pos[0].y == 503280);                /* DSD(120) above blast */
+        /* Second detonation of the same bomb: no second coin. */
+        bk->st[0] = SM64DS_ACTOR_IDLE; bk->vz[0] = 0; bk->ang[0] = 0;
+        bk->vx[0] = bk->vy[0] = 0; bk->tm[0] = 1;
+        bk->pos[0] = (sat_vec3_t){40 * O, 0, 40 * O};
+        for (int s = 0; s < 5; ++s) {
+            memset(&hit, 0, sizeof hit);
+            sm64ds_bombhei_update(bk, &world, &mario, &hit);
+        }
+        assert(ck->live == 1);
+        bk->count = 0; bk->live = 0; ck->count = 0; ck->live = 0;
+    }
 
     /* Arena exit: player teleports far -> WALK_HOME. */
     boss_setup(40 * O, 40 * O);

@@ -44,7 +44,7 @@ def _area(vs, f):
 
 
 def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, max_size=24,
-               max_depth=280, one_sided=True, behavior=0, speed=0.0, range_=0.0, radius=0.0, fuse_steps=0, blast=0.0, hp=0, top=0.0, stun_steps=0, unlock_by='', coin_value=0, star_bit=0):
+               max_depth=280, one_sided=True, behavior=0, speed=0.0, range_=0.0, radius=0.0, fuse_steps=0, blast=0.0, hp=0, top=0.0, stun_steps=0, unlock_by='', coin_value=0, star_bit=0, spare=0, path_data=None):
     """Return (C source, report). Placements are (x, y, z, yaw[, param[, area]]).
 
     Area 255 means the stage-level list and is visible in every area.
@@ -131,6 +131,29 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
                    f'.bb_pivot={name}_bb_pivot,.bb_offset={name}_bb_offset,')
     else:
         bb_init = ''
+    # Runtime spawn slots: per-placement runtime arrays grow by `spare`;
+    # the const placement arrays stay at the baked count. path_data is
+    # (defs, nodes) with defs packed first|count<<16 (see level_paths).
+    cap = n + spare
+    acap_init = f'.acap={cap},' if spare else ''
+    path_init = ''
+    path_arrays = []
+    if path_data:
+        defs, nodes = path_data
+        path_arrays = [f'static const sat_vec3_t {name}_path_nodes[]={{',
+                       ',\n'.join('{%d,%d,%d}' % v for v in nodes), '};',
+                       f'static const uint32_t {name}_path_defs[]={{',
+                       _rows([first | (count << 16) for first, count in defs]), '};']
+        path_init = (f'.path_defs={name}_path_defs,.path_nodes={name}_path_nodes,'
+                     f'.path_count={len(defs)},')
+    # Iron balls keep their full spawn param in turn[] at bake time
+    # (kind/path/spawner nibbles exceed what variant's param&7 retains);
+    # the runtime init repacks it from there.
+    turn_decl = (f'{name}_turn[{cap}]={{'
+                 + ','.join(str(p[4] if len(p) > 4 else 0) for p in placements) + '};'
+                 if behavior == 6
+                 else f'{name}_turn[{cap}];')
+    c += path_arrays
     c += [f'static const sat_vec3_t {name}_positions[]={{', ',\n'.join(_vec(p[:3]) for p in placements), '};',
           f'static const int16_t {name}_yaw[]={{', _rows([p[3] for p in placements]), '};',
           f'static const uint8_t {name}_variant[]={{', _rows([(p[4] & 7) if len(p) > 4 else 0 for p in placements]), '};',
@@ -141,17 +164,17 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
           f'static sat_scene3d_material_t {name}_mat[{T}];',
           f'static sat_projected_vertex_t {name}_proj[{V}];',
           f'static sat_scene3d_material_program_t {name}_prog[{T}];',
-          f'static sat_mat4_t {name}_worlds[{n}];',
-          f'static sat_vec3_t {name}_pos[{n}];static int16_t {name}_yawv[{n}];',
-          f'static uint8_t {name}_st[{n}];static uint16_t {name}_tm[{n}];',
-          f'static int32_t {name}_vx[{n}],{name}_vy[{n}],{name}_vz[{n}];',
-          f'static uint16_t {name}_ang[{n}],{name}_tgt[{n}],{name}_turn[{n}];',
+          f'static sat_mat4_t {name}_worlds[{cap}];',
+          f'static sat_vec3_t {name}_pos[{cap}];static int16_t {name}_yawv[{cap}];',
+          f'static uint8_t {name}_st[{cap}];static uint16_t {name}_tm[{cap}];',
+          f'static int32_t {name}_vx[{cap}],{name}_vy[{cap}],{name}_vz[{cap}];',
+          f'static uint16_t {name}_ang[{cap}],{name}_tgt[{cap}],' + turn_decl,
           f'sm64ds_actor_kind_t actor_kind_{name}={{',
           f'.name="{name}",.model=&{name}_model,.positions={name}_positions,.yaw_deg={name}_yaw,.area={name}_area,.count={n},',
           f'.one_sided={int(one_sided)},.max_depth={max_depth},',
           f'.v={name}_v,.w={name}_w,.idx={name}_idx,.fm={name}_fm,.tex={name}_tex,.mat={name}_mat,',
           f'.proj={name}_proj,.prog={name}_prog,.worlds={name}_worlds,.vcap={V},.fcap={F},.tcap={T},',
-          f'.behavior={behavior},.speed={_fx(speed)},.range={_fx(range_)},.radius={_fx(radius)},.fuse_steps={fuse_steps},.blast={_fx(blast)},.hp={hp},.top={_fx(top)},.stun_steps={stun_steps},.coin_value={coin_value},{star_init}{unlock_init}{bb_init}',
+          f'.behavior={behavior},.speed={_fx(speed)},.range={_fx(range_)},.radius={_fx(radius)},.fuse_steps={fuse_steps},.blast={_fx(blast)},.hp={hp},.top={_fx(top)},.stun_steps={stun_steps},.coin_value={coin_value},{star_init}{unlock_init}{bb_init}{acap_init}{path_init}',
           f'.pos={name}_pos,.yaw_live={name}_yawv,.st={name}_st,.tm={name}_tm,'
           f'.vx={name}_vx,.vy={name}_vy,.vz={name}_vz,'
           f'.variant={name}_variant,.ang={name}_ang,.tgt={name}_tgt,.turn={name}_turn{hooks}}};', '']

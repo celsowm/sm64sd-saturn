@@ -87,6 +87,16 @@ static void bmb_start_turn(sm64ds_actor_kind_t* k, uint32_t i, const sat_vec3_t*
     k->tgt[i] = (uint16_t)(k->tgt[i] + sm64ds_actor_random16());
 }
 
+/* First-detonation coin flags per placement (mCoinType in the DS).
+ * One BOMBHEI kind per stage binary; placements past the table are
+ * coin-capable but unflagged (they would re-drop each detonation). */
+#if defined(__ELF__)
+static uint8_t s_bmb_coin_done[64] __attribute__((section(".wram_l"), aligned(4)));
+#else
+static uint8_t s_bmb_coin_done[64];
+#endif
+extern sm64ds_actor_kind_t actor_kind_coin __attribute__((weak));
+
 /* func_ov102_0214ae1c + func_ov102_0214baa0: blast, then back home dormant. */
 static void bmb_detonate(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player_t* pl,
                          sm64ds_actor_hit_t* hit) {
@@ -109,6 +119,19 @@ static void bmb_detonate(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player
     hit->blast_y = k->pos[i].y;
     hit->blast_z = k->pos[i].z;
     hit->blast_r = sat_fx16_mul(BMB_CYL_R, grow);
+    /* First detonation drops a coin 120 units up (mCoinType: variants
+     * 2 and 4 never carry one), into a COIN spawn slot when available. */
+    {
+        const uint8_t var = k->variant ? k->variant[i] : 0;
+        if (var != 2 && var != 4 && i < 64 && !s_bmb_coin_done[i]) {
+            s_bmb_coin_done[i] = 1;
+            if (&actor_kind_coin) {
+                sat_vec3_t cp = k->pos[i];
+                cp.y += DSD(120);
+                (void)sm64ds_actor_spawn(&actor_kind_coin, &cp, k->yaw_deg[i]);
+            }
+        }
+    }
     k->vz[i] = BMB_DORMANT;
     k->vx[i] = k->vy[i] = 0;
     k->tm[i] = 0;
@@ -121,7 +144,8 @@ static void bmb_detonate(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player
 void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
                            const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit) {
     const sat_vec3_t* mario = &pl->feet;
-    for (uint32_t i = 0; i < k->count; ++i) {
+    for (uint32_t i = 0; i < k->live; ++i) {
+        if (i >= k->count && k->st[i] == SM64DS_ACTOR_HIDDEN) continue; /* free spawn slot */
         int32_t state = k->vz[i] & 0xff;
         if (state == BMB_DORMANT) {   /* State5: wake once Mario is far enough */
             const int32_t d = sm64ds_actor_dist_xyz(mario->x - k->pos[i].x, mario->y - k->pos[i].y,

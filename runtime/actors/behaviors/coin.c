@@ -7,7 +7,7 @@
 
 void sm64ds_actor_behavior_update_coin(sm64ds_actor_kind_t* k, const sm64ds_player_t* pl, sm64ds_actor_hit_t* hit) {
     const sat_vec3_t* feet = &pl->feet;
-    for (uint32_t i = 0; i < k->count; ++i) {
+    for (uint32_t i = 0; i < k->live; ++i) {
         if (k->st[i] == SM64DS_ACTOR_DEAD) continue;           /* collected */
         if (sm64ds_actor_out_of_range(&k->pos[i], feet, PICKUP_UPDATE_RANGE)) continue;   /* spin only nearby */
         const int32_t dx = feet->x - k->pos[i].x, dz = feet->z - k->pos[i].z;

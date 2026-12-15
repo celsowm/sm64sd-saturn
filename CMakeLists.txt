@@ -169,6 +169,7 @@ if(SM64DS_BUILD_CASTLE)
     runtime/camera/controller.c runtime/stage/simulation.c runtime/stage/transition.c
     runtime/actors/render.c runtime/actors/system.c runtime/render/background.c
     runtime/render/pose.c runtime/render/shadow.c runtime/render/sky.c
+    runtime/render/slave_chunks.c
     PROPERTIES COMPILE_OPTIONS "-Os")
   set_source_files_properties(
     runtime/render/stage_assets.c runtime/render/stage_geometry.c runtime/render/stage_terrain.c

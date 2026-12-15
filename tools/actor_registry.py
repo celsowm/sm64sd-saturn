@@ -31,16 +31,17 @@ class ActorSpec:
     forward_offset: float = 0.0  # offset along object yaw's forward axis
     param_filter: tuple[int, int] | None = None  # (mask, expected value)
     coin_value: int = 0       # coin: coins granted per pickup
+    spare: int = 0            # runtime spawn slots beyond the placements
 
 
 ACTORS = {
     # Behaviors 7/8/9 are the daBmb_c/daKrb_c/daRedBombhei_c ports in
     # runtime/actors/behaviors/: their speeds, ranges and timers are the
     # decomp's own, not these fields.
-    'BOMBHEI': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.0, behavior=7, radius=5.0),
+    'BOMBHEI': ActorSpec('data/enemy/bombhei/bombhei.bmd', scale=1.0, behavior=7, radius=5.0, spare=2),
     'RED_BOMBHEI': ActorSpec('data/enemy/bombhei/red_bombhei.bmd', scale=1.0, behavior=9, radius=5.0),
     'KURIBO': ActorSpec('data/enemy/kuribo/kuribo_model.bmd', behavior=8, radius=5.0),
-    'BOMBKING': ActorSpec('data/enemy/bombking/bomb_king.bmd', byte_budget=10240, behavior=2, speed=0.3,
+    'BOMBKING': ActorSpec('data/enemy/bombking/bomb_king.bmd', byte_budget=4096, behavior=2, speed=0.3,
                         range_=120.0, radius=10.0, hp=3, top=20.0, stun_steps=180),
     'NOKONOKO': ActorSpec('data/enemy/nokonoko/nokonoko.bmd'),
     'HATENA_BLOCK': ActorSpec('data/normal_obj/obj_hatena_box/hatena_box.bmd', one_sided=False),
@@ -58,7 +59,7 @@ ACTORS = {
                                     max_depth=360, one_sided=False, source='PICTURE_GATE',
                                     only_star=None, lift=19.2, forward_offset=0.6,
                                     param_filter=(0x6F00, 0x4300)),
-    'COIN': ActorSpec('ARCHIVE/arc0.narc:5', behavior=4, radius=8.0, coin_value=1, byte_budget=3072),
+    'COIN': ActorSpec('ARCHIVE/arc0.narc:5', behavior=4, radius=8.0, coin_value=1, byte_budget=3072, spare=2),
     'RED_COIN': ActorSpec('ARCHIVE/arc0.narc:7', behavior=4, radius=8.0, coin_value=1, byte_budget=3072),
     # BoB's secret coins (the five floating coins on the lower course) use a
     # separate model handle and are worth five coins each.
@@ -78,11 +79,12 @@ ACTORS = {
     # Chomp's spawn-time stump (derived from WANWAN placements) after
     # them, and wanwan.c reads its steps-left from there.
     'PILE': ActorSpec('data/normal_obj/obj_pile/pile.bmd', behavior=10,
-                      byte_budget=1536, max_size=16),
+                      byte_budget=1024, max_size=16),
     # The chomp's fence gate (daObjWanwanShutter_c): drawn until the
     # escape demo breaks it (wanwan.c sets it HIDDEN).
     'WANWAN_SHUTTER': ActorSpec('data/special_obj/b_wan_shutter/b_wan_shutter.bmd',
-                                scale=0.25, byte_budget=4096, one_sided=False),
-    'IRONBALL': ActorSpec('data/enemy/choropu/rock.bmd', scale=1.5, byte_budget=2048,
-                          behavior=6, speed=1.5, range_=200.0, radius=10.0, one_sided=False),
+                                scale=0.25, byte_budget=1536, one_sided=False),
+    'IRONBALL': ActorSpec('data/enemy/choropu/rock.bmd', scale=1.5, byte_budget=1024,
+                          behavior=6, speed=1.5, range_=200.0, radius=10.0, one_sided=False,
+                          spare=6),
 }

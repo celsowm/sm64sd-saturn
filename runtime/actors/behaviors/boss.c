@@ -39,8 +39,14 @@ enum {
     BK_HELD, BK_THROWN, BK_BOUNCE_HILL, BK_RETURN_HOME,
     BK_DAMAGED, BK_KNOCKBACK, BK_GETUP,
     BK_GRAB_PLAYER, BK_CARRY_PLAYER, BK_THROW_PLAYER,
-    BK_WALK_HOME, BK_DEFEATED
+    BK_WALK_HOME, BK_DEFEATED, BK_THROW_BOMB
 };
+/* Bob-omb state packing mirrored from behaviors/bombhei.c. */
+#define BK_BMB_THROWN 4
+#define BK_BMB_CHASE_BIT 0x100
+/* Bob-omb state packing mirrored from behaviors/bombhei.c. */
+#define BK_BMB_THROWN 4
+#define BK_BMB_CHASE_BIT 0x100
 #define BK_STEP_BIT 5
 #define BK_INTRO_BIT 7
 #define BK_LAUNCHED_BIT 8
@@ -132,6 +138,41 @@ static int32_t bk_angle_diff(uint16_t a, uint16_t b) {
     return d < 0 ? -d : d;
 }
 
+/* Spawned-bomb tracking (mSpawnedId/mSpawnedThrown/mPhase/mSpawnSlot/
+ * mThrowCooldown in the DS). One BOMBKING placement per stage binary,
+ * so file-statics suffice. The BOMBHEI kind is linked only where baked;
+ * weak so other stage binaries still resolve. */
+extern sm64ds_actor_kind_t actor_kind_bombhei __attribute__((weak));
+static int16_t s_bk_bombs[2] = {-1, -1};
+static uint8_t s_bk_bomb_thrown;
+static uint8_t s_bk_phase = 1;
+static int8_t s_bk_spawn_slot = -1;
+static uint16_t s_bk_cooldown;
+
+static int bk_bomb_empty(int32_t slot) {
+    if (slot < 0 || !&actor_kind_bombhei) return 1;
+    return actor_kind_bombhei.st[slot] == SM64DS_ACTOR_HIDDEN;
+}
+/* DetonateSpawnedBombs: arm tracked bombs to go off next step. */
+static void bk_detonate_bombs(void) {
+    if (!&actor_kind_bombhei) return;
+    for (int s = 0; s < 2; ++s) {
+        const int32_t slot = s_bk_bombs[s];
+        if (slot >= 0 && actor_kind_bombhei.st[slot] != SM64DS_ACTOR_HIDDEN)
+            actor_kind_bombhei.tm[slot] = 1;
+    }
+}
+static sat_vec3_t bk_hand_pos(const sm64ds_actor_kind_t* k, uint32_t i) {
+    const int32_t sn = sat_sin_deg((int32_t)k->ang[i] * 360);
+    const int32_t cs = sat_cos_deg((int32_t)k->ang[i] * 360);
+    sat_vec3_t hp = k->pos[i];
+    hp.x += sat_fx16_mul(sn, DSD(40));
+    hp.z += sat_fx16_mul(cs, DSD(40));
+    hp.y += k->top;
+    return hp;
+}
+
+
 static void bk_enter_defeated(sm64ds_actor_kind_t* k, uint32_t i, sm64ds_actor_hit_t* hit) {
     k->vz[i] = (k->vz[i] & ~(0x1F | (0x3 << BK_STEP_BIT))) | BK_DEFEATED;
     k->defeated = 1;
@@ -161,6 +202,7 @@ static void bk_enter_return_home(sm64ds_actor_kind_t* k, uint32_t i) {
     bk_set_action(k, i, 0);
 }
 static void bk_enter_knockback(sm64ds_actor_kind_t* k, uint32_t i) {
+    bk_detonate_bombs();
     if (k->hp_left > 0) --k->hp_left;
     k->vz[i] = (k->vz[i] & ~(0x1F | (0x3 << BK_STEP_BIT))) | BK_KNOCKBACK;
     k->vy[i] = BK_KNOCK_VERT;
@@ -171,7 +213,44 @@ static void bk_enter_knockback(sm64ds_actor_kind_t* k, uint32_t i) {
     k->st[i] = SM64DS_ACTOR_IDLE;
 }
 
+/* EnterThrowBomb: spawn into the first empty tracked slot, hold the
+ * bomb at the hand, launch it at the throw frame (TickThrowBomb). */
+static void bk_enter_throw_bomb(sm64ds_actor_kind_t* k, uint32_t i) {
+    s_bk_spawn_slot = -1;
+    if (&actor_kind_bombhei) {
+        const sat_vec3_t hp = bk_hand_pos(k, i);
+        for (int32_t r = 0; r < s_bk_phase; ++r) {
+            if (s_bk_bombs[r] >= 0) continue;
+            const int idx = sm64ds_actor_spawn(&actor_kind_bombhei, &hp,
+                                               (int16_t)k->yaw_live[i]);
+            if (idx < 0) continue;
+            sm64ds_actor_kind_t* b = &actor_kind_bombhei;
+            b->ang[idx] = b->tgt[idx] = k->ang[i];
+            b->vx[idx] = b->vy[idx] = 0;
+            b->vz[idx] = 0;                 /* BMB_WALKING, fuse unlit */
+            b->tm[idx] = 0;
+            b->turn[idx] = 0;
+            s_bk_bombs[r] = (int16_t)idx;
+            s_bk_spawn_slot = (int8_t)r;
+            break;
+        }
+    }
+    if (s_bk_spawn_slot < 0) {
+        bk_enter_chase(k, i);
+        return;
+    }
+    k->vz[i] = (k->vz[i] & ~(0x1F | (0x3 << BK_STEP_BIT) | (1 << BK_LAUNCHED_BIT))) | BK_THROW_BOMB;
+    bk_set_action(k, i, 0);
+    k->vx[i] = 0;
+    k->tm[i] = 38;                          /* throw frame 0x13, x2 steps */
+}
+
 void sm64ds_boss_init(sm64ds_actor_kind_t* k) {
+    s_bk_bombs[0] = s_bk_bombs[1] = -1;
+    s_bk_bomb_thrown = 0;
+    s_bk_spawn_slot = -1;
+    s_bk_cooldown = 0;
+    s_bk_phase = (uint8_t)((sm64ds_actor_random16() & 1) + 1);   /* mPhase */
     if (k->hp) k->hp_left = k->hp;
     for (uint32_t i = 0; i < k->count; ++i) {
         k->ang[i] = k->tgt[i] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
@@ -207,7 +286,7 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
          * during grab/carry/throw it also launches the held player. */
         if (hit->blast_r > 0 && state != BK_HELD && state != BK_THROWN &&
             state != BK_BOUNCE_HILL && state != BK_DAMAGED && state != BK_GETUP &&
-            state != BK_DEFEATED && state != BK_RETURN_HOME) {
+            state != BK_KNOCKBACK && state != BK_DEFEATED && state != BK_RETURN_HOME) {
             const int32_t dx = k->pos[i].x - hit->blast_x;
             const int32_t dy = k->pos[i].y - hit->blast_y;
             const int32_t dz = k->pos[i].z - hit->blast_z;
@@ -229,6 +308,9 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                 state = BK_KNOCKBACK;
             }
         }
+
+        /* mThrowCooldown decrements in Behavior (skipped while held). */
+        if (state != BK_HELD && s_bk_cooldown != 0) --s_bk_cooldown;
 
         switch (state) {
         case BK_INACTIVE: {
@@ -276,6 +358,62 @@ void sm64ds_actor_behavior_update_boss(sm64ds_actor_kind_t* k, const sm64ds_coll
                 break;
             }
             k->ang[i] = bk_approach_angle(k->ang[i], bk_angle_to(k, i, mario), 10, 0x200, 0x100);
+            /* ThrowBomb trigger (TickChase tail): cooldown ready, player
+             * within 1000 units in the front 45 degrees, slot logic. */
+            if (s_bk_cooldown == 0 && &actor_kind_bombhei) {
+                int32_t empty = 0;
+                for (int32_t s = 0; s < 2; ++s) {
+                    if (bk_bomb_empty(s_bk_bombs[s])) {
+                        s_bk_bombs[s] = -1;
+                        s_bk_bomb_thrown &= (uint8_t)~(1u << s);
+                        ++empty;
+                    }
+                }
+                if (empty == 2) s_bk_phase ^= 3;
+                if ((s_bk_phase == 2 && s_bk_bombs[1] < 0) ||
+                    (s_bk_phase == 1 && empty == 2)) {
+                    const int32_t d = sm64ds_actor_dist_xyz(mario->x - k->pos[i].x,
+                                                             mario->y - k->pos[i].y,
+                                                             mario->z - k->pos[i].z);
+                    if (d < DSD(1000) &&
+                        bk_angle_diff(bk_angle_to(k, i, mario), k->ang[i]) < 0x2800) {
+                        bk_enter_throw_bomb(k, i);
+                        state = bk_state(k, i);
+                    }
+                }
+            }
+            break;
+        }
+        case BK_THROW_BOMB: {
+            const int32_t slot = s_bk_spawn_slot;
+            sm64ds_actor_kind_t* b = &actor_kind_bombhei;
+            if (bk_action(k, i) == 0) {
+                /* Hold the bomb at the hand until the throw frame. */
+                if (b && slot >= 0 && b->st[s_bk_bombs[slot]] != SM64DS_ACTOR_HIDDEN) {
+                    b->pos[s_bk_bombs[slot]] = bk_hand_pos(k, i);
+                    (void)sm64ds_actor_world_scaled(b, s_bk_bombs[slot], ONE);
+                }
+                if (k->tm[i] != 0 && --k->tm[i] == 0) {
+                    if (b && slot >= 0 &&
+                        b->st[s_bk_bombs[slot]] != SM64DS_ACTOR_HIDDEN) {
+                        sm64ds_actor_kind_t* bb = b;
+                        const int32_t bi = s_bk_bombs[slot];
+                        const uint16_t ang = sat_atan2_16(mario->x - bb->pos[bi].x,
+                                                           mario->z - bb->pos[bi].z);
+                        bb->ang[bi] = bb->tgt[bi] = ang;
+                        bb->vx[bi] = BK_SPD(0x14000);
+                        bb->vy[bi] = BK_SPD(0x14000);
+                        bb->vz[bi] = BK_BMB_THROWN | BK_BMB_CHASE_BIT;
+                        bb->tm[bi] = 240;     /* fuse 0x78 frames x2 */
+                        s_bk_bomb_thrown |= (uint8_t)(1u << slot);
+                    }
+                    bk_set_action(k, i, 1);
+                    k->tm[i] = 80;
+                }
+            } else if (k->tm[i] != 0 && --k->tm[i] == 0) {
+                s_bk_cooldown = 200;        /* 0x64 frames x2 */
+                bk_enter_chase(k, i);
+            }
             break;
         }
         case BK_WALK_HOME: {

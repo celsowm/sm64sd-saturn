@@ -98,9 +98,25 @@ typedef struct sm64ds_actor_kind {
     sat_scene3d_material_programs_t programs;
     sat_scene3d_instance_binding_t binding;
     uint16_t drawn;
+    /* Runtime spawn slots: baked placements occupy [0, count); spawned
+     * actors (iron balls, king bombs, blast coins) take slots in
+     * [count, acap). live is the update/submit bound (kind_init sets it
+     * to count; spawn raises it). 0 acap defaults to count at init. */
+    uint16_t acap;
+    uint16_t live;
+    /* Baked level path data for IRONBALL kinds (packed defs:
+     * firstNode | numNodes<<16 per path id; nodes in Saturn units). */
+    const uint32_t* path_defs;
+    const sat_vec3_t* path_nodes;
+    uint16_t path_count;
 } sm64ds_actor_kind_t;
 
 sat_result_t sm64ds_actor_kind_init(sm64ds_actor_kind_t* kind);
+
+/* Runtime spawn slots: claim a free spare slot (HIDDEN or DEAD) at pos
+ * facing yaw_deg, or return -1. Release hides a spawned slot again. */
+int sm64ds_actor_spawn(sm64ds_actor_kind_t* k, const sat_vec3_t* pos, int16_t yaw_deg);
+void sm64ds_actor_release(sm64ds_actor_kind_t* k, int32_t i);
 
 /* Helpers for kind behavior modules. */
 int32_t sm64ds_actor_approach(int32_t v, int32_t target, int32_t step);
