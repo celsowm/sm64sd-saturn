@@ -52,6 +52,7 @@ void stage_simulation_step(stage_simulation_t *s,
     /* Ground pound input: airborne shoulder press (DS crouch button). */
     player->pound_input=(pad->pressed&SAT_PAD_L)!=0;
     /* Cannon aim inputs (consumed by the cannon behavior while riding). */
+    player->punch_input=(pad->pressed&SAT_PAD_B)!=0;
     player->cannon_turn=(int8_t)x;
     player->cannon_pitch=(int8_t)(-z);
     player->cannon_fire=(pad->pressed&(SAT_PAD_A|SAT_PAD_B))!=0;

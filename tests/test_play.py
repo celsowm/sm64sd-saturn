@@ -76,13 +76,15 @@ class PlayTests(unittest.TestCase):
             path=Path(tmp)
             (path/'saturn').mkdir()
             (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
+            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\nint32_t sat_sin_deg(int32_t);int32_t sat_cos_deg(int32_t);\n')
+            (path/'sincos.c').write_text('#include <math.h>\n#include <stdint.h>\nuint16_t sat_atan2_16(int32_t y,int32_t x){double a=atan2((double)y,(double)x);long v=lround(a/(2*M_PI)*65536.0);return (uint16_t)v;}\nint32_t sat_sin_deg(int32_t d){return (int32_t)lround(sin(d/65536.0*M_PI/180.0)*65536.0);}\nint32_t sat_cos_deg(int32_t d){return (int32_t)lround(cos(d/65536.0*M_PI/180.0)*65536.0);}\n')
             target=path/'play'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-fsanitize=undefined',
                 '-I',str(path),'-I',str(ROOT/'runtime'),str(ROOT/'runtime/player/play.c'),
                 str(ROOT/'runtime/world/collision.c'),
                 str(ROOT/'runtime/player/swim.c'),
                 str(ROOT/'runtime/player/climb.c'),
-                str(ROOT/'tests/host_play.c'),'-o',str(target)],check=True,capture_output=True,text=True)
+                str(ROOT/'tests/host_play.c'),str(path/'sincos.c'),'-lm','-o',str(target)],check=True,capture_output=True,text=True)
             subprocess.run([str(target)],check=True,capture_output=True,text=True)
 
     @unittest.skipUnless(shutil.which('cc'),'C compiler missing')
@@ -93,7 +95,7 @@ class PlayTests(unittest.TestCase):
             (path/'saturn').mkdir()
             (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef int32_t sat_fx16_t;\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
             (path/'saturn/core.h').write_text('#pragma once\n#include <stdint.h>\n#define SAT_FX16_ONE 65536\ntypedef int sat_result_t;\n#define SAT_OK 0\nuint32_t sat_isqrt32(uint32_t);\n')
-            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\n')
+            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\nint32_t sat_sin_deg(int32_t);int32_t sat_cos_deg(int32_t);\n')
             (path/'saturn/model3d.h').write_text(
                 '#pragma once\n#include <stdint.h>\n#include "saturn/math3d.h"\n'
                 'typedef struct {sat_vec3_t position,rotation_deg,scale;} sat_model_transform3d_t;\n'
@@ -150,7 +152,7 @@ class PlayTests(unittest.TestCase):
             (path/'saturn').mkdir()
             (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
             (path/'saturn/core.h').write_text('#pragma once\n#include <stdint.h>\n#define SAT_FX16_ONE 65536\ntypedef int sat_result_t;\n#define SAT_OK 0\nuint32_t sat_isqrt32(uint32_t);\n')
-            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\n')
+            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\nint32_t sat_sin_deg(int32_t);int32_t sat_cos_deg(int32_t);\n')
             (path/'saturn/model3d.h').write_text(
                 '#pragma once\n#include <stdint.h>\n#include "saturn/math3d.h"\n'
                 'typedef struct {sat_vec3_t position,rotation_deg,scale;} sat_model_transform3d_t;\n'
@@ -208,7 +210,7 @@ class PlayTests(unittest.TestCase):
             (path/'saturn').mkdir()
             (path/'saturn/math3d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef struct {int32_t x,y,z;} sat_vec3_t;\ntypedef struct {int32_t m[16];} sat_mat4_t;\n')
             (path/'saturn/core.h').write_text('#pragma once\n#include <stdint.h>\n#define SAT_FX16_ONE 65536\ntypedef int sat_result_t;\n#define SAT_OK 0\nuint32_t sat_isqrt32(uint32_t);\n')
-            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\n')
+            (path/'saturn/math2d.h').write_text('#pragma once\n#include <stdint.h>\ntypedef uint16_t sat_angle16_t;\nsat_angle16_t sat_atan2_16(int32_t y,int32_t x);\nint32_t sat_sin_deg(int32_t);int32_t sat_cos_deg(int32_t);\n')
             (path/'saturn/model3d.h').write_text(
                 '#pragma once\n#include <stdint.h>\n#include "saturn/math3d.h"\n'
                 'typedef struct {sat_vec3_t position,rotation_deg,scale;} sat_model_transform3d_t;\n'

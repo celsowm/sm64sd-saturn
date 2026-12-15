@@ -42,6 +42,9 @@ typedef struct {
     uint32_t climb_count;    /* total climbs started (telemetry) */
     int32_t knock_x, knock_z; /* per-step push from hits; decays */
     uint8_t pounding;         /* ground pound dive in progress */
+    uint8_t punching;         /* punch swing steps left (active at >=4) */
+    int32_t punch_dx, punch_dz; /* punch facing direction (unit, 16.16) */
+    uint8_t punch_input;      /* sim-fed B edge; play.c consumes */
     uint8_t pound_landed;     /* pound touched down this step (actors read it) */
     uint8_t pound_input;      /* sim sets from the shoulder edge; play.c consumes */
     uint8_t talking;          /* in a buddy/boss talk: input locked (sim-driven) */
@@ -76,7 +79,8 @@ typedef struct {
 int sm64ds_floor(const sm64ds_collision_t *, int32_t x, int32_t z,
                  int32_t ceiling, int32_t *height);
 /* As above, also returns the normal of the selected highest floor. */
-/* CLPS attribute index of the floor most recently selected by a floor query. */
+/* CLPS attribute index of the floor most recently selected by a floor query.
+ * (Defined in world/collision.c.) */
 uint16_t sm64ds_last_floor_attribute(void);
 int sm64ds_floor_normal(const sm64ds_collision_t *, int32_t x, int32_t z,
                         int32_t ceiling, int32_t *height, sat_vec3_t *normal);

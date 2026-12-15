@@ -135,9 +135,11 @@ static void bmb_detonate(sm64ds_actor_kind_t* k, uint32_t i, const sm64ds_player
     k->vz[i] = BMB_DORMANT;
     k->vx[i] = k->vy[i] = 0;
     k->tm[i] = 0;
-    k->pos[i] = k->positions[i];
-    k->yaw_live[i] = k->yaw_deg[i];
-    k->ang[i] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
+    if (i < k->count) {                     /* spawned slots have no home */
+        k->pos[i] = k->positions[i];
+        k->yaw_live[i] = k->yaw_deg[i];
+        k->ang[i] = (uint16_t)(((int32_t)k->yaw_deg[i] * 65536) / 360);
+    }
     k->st[i] = SM64DS_ACTOR_HIDDEN;
 }
 
@@ -160,6 +162,30 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
         }
         if (state != BMB_CARRIED &&
             sm64ds_actor_out_of_range(&k->pos[i], mario, ACTOR_UPDATE_RANGE)) continue;
+
+        /* Stomp/punch (the DS kill-by-invincible-char path): a stomp from
+         * above bounces the player and detonates the bomb; a punch in the
+         * facing arc detonates it directly. Both skip the fuse. */
+        if (state != BMB_CARRIED && !pl->dead) {
+            const int32_t dx = mario->x - k->pos[i].x;
+            const int32_t dz = mario->z - k->pos[i].z;
+            const int32_t dy = mario->y - k->pos[i].y;
+            const int32_t dist = sm64ds_actor_dist_xz(dx, dz);
+            const int stomped = dist < BMB_CYL_R + BMB_MARIO_R &&
+                                dy > BMB_CYL_H / 2 && dy < BMB_CYL_H + BMB_MARIO_H &&
+                                pl->velocity_y < 0;
+            const int punched = pl->punching >= 4 &&
+                                dist < BMB_CYL_R + BMB_MARIO_R + 4 * ONE &&
+                                dy > -BMB_MARIO_H && dy < BMB_CYL_H &&
+                                (int64_t)(k->pos[i].x - mario->x) * pl->punch_dx +
+                                (int64_t)(k->pos[i].z - mario->z) * pl->punch_dz > 0;
+            if (stomped || punched) {
+                if (stomped) hit->bounce = 1;
+                bmb_detonate(k, i, pl, hit);
+                (void)sm64ds_actor_world_scaled(k, i, ONE);
+                continue;
+            }
+        }
 
         if (state == BMB_CARRIED) {   /* UpdateCarry: ahead of Mario, in hand */
             const int32_t sn = sat_sin_deg((int32_t)pl->held_yaw * ONE);
@@ -250,6 +276,16 @@ void sm64ds_bombhei_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col
                 nx = k->pos[i].x; nz = k->pos[i].z;
             }
             k->pos[i].x = nx; k->pos[i].z = nz; k->pos[i].y = ny;
+            /* Water contact detonates on the spot (CLPS bit 0x20 on the
+             * floor just probed, as in Behavior's ground check). */
+            if (on_ground) {
+                const uint16_t attr = sm64ds_last_floor_attribute();
+                if (attr < 32u && (col->water_attrs & (1u << attr))) {
+                    bmb_detonate(k, i, pl, hit);
+                    (void)sm64ds_actor_world_scaled(k, i, ONE);
+                    continue;
+                }
+            }
             if (state == BMB_WALKING && on_ground && blocked && variant != 1) bmb_start_turn(k, i, mario);
             if (state == BMB_THROWN && (on_ground || blocked)) {   /* State4 */
                 bmb_light_fuse(k, i, 8);                          /* 4 frames */

@@ -324,6 +324,17 @@ static void pound_tests(void) {
     assert(landed && p.pound_landed == 1 && p.pounding == 0);
     sm64ds_player_step(&p, &world, 0, 0, 0, 0);
     assert(p.pound_landed == 0);                        /* cleared next step */
+
+    /* Punch: airborne press does nothing; grounded press starts the
+     * swing along the facing (yaw 0 -> +z). */
+    p.feet = (sat_vec3_t){50 * O, 20 * O, 50 * O}; p.grounded = 0; p.velocity_y = 0; p.yaw = 0;
+    p.punch_input = 1;
+    sm64ds_player_step(&p, &world, 0, 0, 0, 0);
+    assert(p.punching == 0);
+    p.feet = (sat_vec3_t){50 * O, 0, 50 * O}; p.grounded = 1;
+    p.punch_input = 1;
+    sm64ds_player_step(&p, &world, 0, 0, 0, 0);
+    assert(p.punching == 8 && p.punch_dx == 0 && p.punch_dz == O);
 }
 
 /* ---- Chain Chomp (state ids: 0 wait 1 walk 2 attack 3 escape 4 bomb

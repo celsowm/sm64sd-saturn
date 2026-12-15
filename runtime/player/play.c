@@ -1,5 +1,6 @@
 #include "player.h"
 #include "../world/collision_internal.h"
+#include <saturn/math2d.h>
 #include <limits.h>
 
 #define ONE 65536
@@ -29,6 +30,7 @@ void sm64ds_player_reset(sm64ds_player_t *p) {
     p->grabbed=0;p->talking=0;p->cannon_turn=0;p->cannon_pitch=0;p->cannon_fire=0;
     p->thrown=0;p->thrown_vx=p->thrown_vy=p->thrown_vz=0;
     p->pounding=0;p->pound_landed=0;p->pound_input=0;
+    p->punching=0;p->punch_dx=p->punch_dz=0;p->punch_input=0;
     p->held_yaw=0;
     ++p->resets;
 }
@@ -41,6 +43,7 @@ void sm64ds_player_hurt(sm64ds_player_t *p,uint8_t damage,
     p->knock_x=push_x;p->knock_z=push_z;
     if(p->climbing) {p->climbing=0;p->climb_cooldown=CLIMB_COOLDOWN;}
     p->pounding=0;   /* a hit cancels the pound dive */
+    p->punching=0;
     if(p->swimming) p->swim_speed=0;   /* a hit stops the stroke, not the swim */
     else {p->velocity_y=3*ONE;p->grounded=0;}
     if(!p->health) {
@@ -68,6 +71,9 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
     p->pound_landed=0;
     const uint8_t pound_req=p->pound_input;
     p->pound_input=0;
+    const uint8_t punch_req=p->punch_input;
+    p->punch_input=0;
+    if(p->punching) --p->punching;
     if(p->grabbed) return;   /* King Bob-omb carry: the sim sets feet */
     if(p->talking) return;   /* buddy/boss talk: input locked by the sim */
     if(p->thrown) {
@@ -117,6 +123,13 @@ void sm64ds_player_step(sm64ds_player_t *p,const sm64ds_collision_t *w,
     /* Ground pound: shoulder press in the air dives at terminal speed
      * with no horizontal control until touchdown (latch for actors). */
     if(pound_req&&!p->grounded&&!p->climbing) p->pounding=1;
+    /* Punch: B tap while grounded starts an 8-step swing (the first
+     * five steps are the active hit window, seen by actors). */
+    if(punch_req&&p->grounded&&!p->climbing&&!p->swimming&&!p->punching) {
+        p->punching=8;
+        p->punch_dx=sat_sin_deg((int32_t)p->yaw*360);
+        p->punch_dz=sat_cos_deg((int32_t)p->yaw*360);
+    }
     if(p->pounding) {
         dx=0;dz=0;
         if(p->velocity_y>-6*ONE) p->velocity_y=-6*ONE;

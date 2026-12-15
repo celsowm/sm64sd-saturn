@@ -195,6 +195,16 @@ void sm64ds_kuribo_update(sm64ds_actor_kind_t* k, const sm64ds_collision_t* col,
         const int32_t dx = mario->x - k->pos[i].x, dz = mario->z - k->pos[i].z;
         const int32_t dy = mario->y - k->pos[i].y;
         const int32_t dist_xz = sm64ds_actor_dist_xz(dx, dz);
+        /* Punch (HIT_PUNCH): death in any state, no bounce. */
+        if (!pl->dead && pl->punching >= 4 &&
+            dist_xz < contact_r + 4 * ONE && dy > -KRB_MARIO_H && dy < KRB_CYL_H &&
+            (int64_t)(k->pos[i].x - mario->x) * pl->punch_dx +
+            (int64_t)(k->pos[i].z - mario->z) * pl->punch_dz > 0) {
+            k->st[i] = SM64DS_ACTOR_DEAD;       /* DEATH_PUNCHED */
+            k->tm[i] = KRB_RESPAWN_STEPS;
+            (void)sm64ds_actor_world_scaled(k, i, ONE);
+            continue;
+        }
         if (!pl->dead && dist_xz < contact_r && dy > 0 && dy < KRB_MARIO_H &&
             pl->velocity_y < 0) {
             hit->bounce = 1;                    /* Bounce(40.0) */

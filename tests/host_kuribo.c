@@ -113,6 +113,16 @@ int main(void) {
     step(&mario, &hit, 0);
     assert(hit.count == 0 && hit.damage == 0);
 
+    /* Punch from the front: death without a bounce. */
+    setup(50 * O, 50 * O, 1);
+    mario.feet = (sat_vec3_t){50 * O, 0, 46 * O};
+    mario.velocity_y = 0;
+    mario.punching = 8; mario.punch_dx = 0; mario.punch_dz = O;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_kuribo_update(&kind, &world, &mario, &hit);
+    assert(st[0] == SM64DS_ACTOR_DEAD && !hit.bounce);
+    mario.punching = 0;
+
     puts("kuribo ok");
     return 0;
 }

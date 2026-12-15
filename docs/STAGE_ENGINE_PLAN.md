@@ -629,9 +629,12 @@ reset with a wake-up once Mario is 2,000 DS units away, grab and throw.
 Distances are DS units x 0.064; speeds and accelerations use the player
 port's 3/4 and 3/8 factors, frame counts double, and angle steps carry the
 1.46 factor that keeps the DS turning radius. `tests/host_bombhei.c` (run by
-`tests/test_play.py`) checks it on a flat floor. Not ported yet: the coin the
-first blast drops, water explosions, stomp/punch hit flags, the walk animation
-and the Bob-omb colour. Pink Bob-omb, Goomba, Chain Chomp and the iron balls
+`tests/test_play.py`) checks it on a flat floor. Since ported: the
+first-blast coin (spawn slots), water-surface detonation, and
+stomp/punch reactions (stomp bounces + detonates, punch detonates in the
+facing arc; the player gained a grounded-punch swing). Still open: the
+walk animation, carried-bomb water handling, and mega/invincible-char
+kill variants (no mega state in the port). Pink Bob-omb, Goomba, Chain Chomp and the iron balls
 still use estimated values.
 
 **Chain Chomp, iron ball and King Bob-omb ported (2026-12-15).** The Chain
@@ -966,7 +969,7 @@ Status key: **P** ported 1:1, **E** kind exists but values are estimates,
 | TREE | 17 | scenery | (level data) | S |
 | TATEFUDA | 12 | signposts, text | (level data) | S |
 | HATENA_BLOCK | 3 | `?` block, releases an item | `d_a_obj_hatena_block.cpp` | S: no hit behaviour |
-| BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (first-blast coin via spawn slots; colour, stomp flags, water still open) |
+| BOMBHEI | 10 + 1 | Bob-omb, chase and fuse | `d_a_bmb.cpp` | **P** (first-blast coin, stomp/punch detonation, water detonation; colour via separate bakes) |
 | RED_BOMBHEI | 2 | pink Bob-omb, star 1 only | `d_a_red_bombhei.cpp` | **P** (talk lock + cannon opening; dialogue/camera omitted) |
 | KURIBO | 13 + 2 | Goomba | `d_a_krb.cpp` | **P** (capless NORMAL; cap/Yoshi/tumble/minion open) |
 | IRONBALL | 4 | rolling ball on the slope | `d_a_ibl.cpp` | **P** (paths baked; true spawners + slots) |

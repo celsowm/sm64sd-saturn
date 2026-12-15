@@ -132,6 +132,37 @@ int main(void) {
         landed = tm[0] != 0 && tm[0] <= 8;
     }
     assert(landed);
+    /* Stomp from above: bounce and immediate detonation (blast hurts). */
+    setup(0, 50 * O, 50 * O);
+    mario.feet = (sat_vec3_t){50 * O, 3 * O, 52 * O}; mario.velocity_y = -O;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_bombhei_update(&kind, &world, &mario, &hit);
+    assert(hit.bounce == 1 && hit.blast_r > 0 && hit.damage == 2);
+    assert(st[0] == SM64DS_ACTOR_HIDDEN);
+    mario.velocity_y = 0;
+
+    /* Punch from the front: detonation without a bounce. */
+    setup(0, 50 * O, 50 * O);
+    mario.feet = (sat_vec3_t){50 * O, 0, 46 * O};
+    mario.punching = 8; mario.punch_dx = 0; mario.punch_dz = O;
+    memset(&hit, 0, sizeof hit);
+    sm64ds_bombhei_update(&kind, &world, &mario, &hit);
+    assert(hit.bounce == 0 && hit.blast_r > 0 && st[0] == SM64DS_ACTOR_HIDDEN);
+    mario.punching = 0;
+
+    /* Water floor (attribute 0 marked water): contact detonates. */
+    world.water_attrs = 1u;
+    setup(0, 50 * O, 50 * O);
+    mario.feet = (sat_vec3_t){50 * O, 0, 60 * O};
+    int water_boom = 0;
+    for (int s = 0; s < 80 && !water_boom; ++s) {
+        memset(&hit, 0, sizeof hit);
+        sm64ds_bombhei_update(&kind, &world, &mario, &hit);
+        if (hit.blast_r > 0) water_boom = 1;
+    }
+    assert(water_boom);
+    world.water_attrs = 0;
+
     puts("bombhei ok");
     return 0;
 }

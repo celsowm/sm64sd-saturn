@@ -163,7 +163,7 @@ def bake_actor(fs, name, bmd_path, placements, *, scale=0.5, byte_budget=6144, m
     c += path_arrays
     c += [f'static const sat_vec3_t {name}_positions[]={{', ',\n'.join(_vec(p[:3]) for p in placements), '};',
           f'static const int16_t {name}_yaw[]={{', _rows([p[3] for p in placements]), '};',
-          f'static const uint8_t {name}_variant[]={{', _rows([((p[6] & 0xFF) if behavior == 9 and len(p) > 6 else (p[4] & 7)) if len(p) > 4 else 0 for p in placements]), '};',
+          f'static const uint8_t {name}_variant[{cap}]={{', _rows([((p[6] & 0xFF) if behavior == 9 and len(p) > 6 else (p[4] & 7)) if len(p) > 4 else 0 for p in placements]), '};',
           f'static const uint8_t {name}_area[]={{', _rows([p[5] if len(p) > 5 else 255 for p in placements]), '};',
           f'static sat_vec3_t {name}_v[{V}],{name}_w[{V}];',
           f'static uint16_t {name}_idx[{F * 4}],{name}_fm[{F}];',
